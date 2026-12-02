@@ -1,0 +1,88 @@
+services:
+  agy-party:
+    build: ./app
+    image: agy-party:local
+    container_name: agy-party
+    # 使用 host 网络以便按需绑定 127.0.0.1:8320，并直接连通宿主机上的 AGM / AIStudio2 / autologin / browserd / Vertex CPA
+    network_mode: host
+    env_file: ./.env
+    environment:
+      HOST: ${HOST:-127.0.0.1}
+      PORT: ${PORT:-8320}
+      DATA_DIR: /app/data
+      SF_DIR: /app/sf
+    volumes:
+      - ./data:/app/data
+      - ./sf:/app/sf
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # 可选内置 AGM：docker compose --profile agm up -d
+  agm:
+    profiles: ["agm"]
+    image: ${AGM_IMAGE:-lbjlaq/antigravity-manager:latest}
+    container_name: agy-party-agm
+    environment:
+      PORT: "8045"
+      API_KEY: "${AGM_API_KEY}"
+      WEB_PASSWORD: "${AGM_ADMIN_PASSWORD}"
+    ports:
+      - "127.0.0.1:8890:8045"
+    volumes:
+      - ./agm-data:/root/.antigravity_tools
+    mem_limit: 512m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # 可选内置 AIStudio2API：docker compose --profile aistudio2 up -d
+  aistudio2:
+    profiles: ["aistudio2"]
+    image: ${AIS2_IMAGE:-ghcr.io/mag1cfall/aistudio2api:v0.3.15}
+    container_name: agy-party-aistudio2
+    network_mode: host
+    init: true
+    environment:
+      TZ: Asia/Shanghai
+      LISTEN_ADDR: 127.0.0.1:18803
+      PREVIEW_LISTEN_ADDR: 127.0.0.1:18804
+      PROXY_API_KEY: "${AISTUDIO2_API_KEY}"
+      ADMIN_AUTH_ENABLED: "true"
+      ADMIN_USERNAME: "${AISTUDIO2_ADMIN_USER:-admin}"
+      ADMIN_PASSWORD: "${AISTUDIO2_ADMIN_PASSWORD}"
+      AUTO_START: "true"
+      WAA_BACKEND: spidermonkey
+      WARM_WORKER_LIMIT: "2"
+      MAX_ACTIVE_WORKERS: "6"
+    volumes:
+      - ./data/aistudio2api:/data
+    mem_limit: 512m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # 可选内置 Vertex AI（CLIProxyAPI v8 隔离池）：docker compose --profile vertex up -d
+  vertex-cpa:
+    profiles: ["vertex"]
+    image: ${CPA_IMAGE:-eceasy/cli-proxy-api:v8.0.74}
+    container_name: agy-party-vertex-cpa
+    ports:
+      - "127.0.0.1:8318:8317"
+    volumes:
+      - ./vertex/config.yaml:/CLIProxyAPI/config.yaml
+      - ./vertex/auths:/root/.cli-proxy-api
+      - ./vertex/logs:/CLIProxyAPI/logs
+    mem_limit: 256m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

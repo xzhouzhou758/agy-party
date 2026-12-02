@@ -1,0 +1,25 @@
+services:
+  agy-autologin:
+    build: .
+    image: agy-autologin:local
+    container_name: agy-autologin
+    # 使用 host 网络以绑定 127.0.0.1:8335，并可直接连宿主机本地代理或原生静态 IPv6
+    network_mode: host
+    env_file: ./autologin.env
+    environment:
+      AUTOLOGIN_HOST: 127.0.0.1
+      AUTOLOGIN_PORT: "8335"
+      MAX_WORKERS: "2"
+    # 若宿主机配置了 IPv6 优先策略文件，可按需取消下行注释：
+    # volumes:
+    #   - /etc/agm-gai.conf:/etc/gai.conf:ro
+    mem_limit: 1536m
+    shm_size: 512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

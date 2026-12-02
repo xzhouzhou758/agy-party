@@ -1,0 +1,14 @@
+node_modules/
+data/
+sf/
+.env
+*.env
+!deploy/*.env.example
+*.bak*
+*.db
+*.sqlite
+__pycache__/
+.DS_Store
+public/logo.jpg
+public/favicon.png
+public/apple-touch-icon.png

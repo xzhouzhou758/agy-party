@@ -1,0 +1,16 @@
+{
+  "name": "agy-party",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "AGY Party：多池 AI 聚合门户（AGM + AI Studio 2 + Vertex AI）、自动养号登录与 Discord 社群游乐场",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "check": "tsc --noEmit --target es2023 --module nodenext --moduleResolution nodenext --allowImportingTsExtensions --erasableSyntaxOnly --verbatimModuleSyntax --strict --skipLibCheck --types node src/*.ts test/*.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

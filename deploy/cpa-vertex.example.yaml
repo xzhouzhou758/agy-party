@@ -1,0 +1,16 @@
+host: "0.0.0.0"
+port: 8317
+allow-remote: true
+secret-key: "CHANGE-ME-VERTEX-MGMT-KEY"
+force-model-prefix: true
+api-keys:
+  - "CHANGE-ME-VERTEX-API-KEY"
+auth-dir: "/root/.cli-proxy-api"
+request-retry: 2
+max-retry-interval: 45
+streaming:
+  keepalive-seconds: 15
+  bootstrap-retries: 1
+  send-keepalive-before-ft: true
+logging-to-file: true
+logs-max-total-size-mb: 200
