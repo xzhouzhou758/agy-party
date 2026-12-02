@@ -250,7 +250,7 @@ test('长期公平性验证：经典赛 3000 场与道具赛 2000 场各动物�
     assert.ok(rate > 0.21 && rate < 0.29, `经典赛 dog=${d} 胜率 ${rate.toFixed(4)} 超出公平区间`);
   }
 
-  // 道具赛 2000 场
+  // 24 种神装全量触达与道具赛 2000 场公平性验证
   const iWins = new Map<number, number>(dogs.map((d) => [d, 0]));
   const items = new Map<string, number>();
   for (let i = 0; i < 2000; i++) {
@@ -259,8 +259,8 @@ test('长期公平性验证：经典赛 3000 场与道具赛 2000 场各动物�
     for (const ev of res.events) if (ev.item) items.set(ev.item, (items.get(ev.item) || 0) + 1);
     iWins.set(res.order[0], (iWins.get(res.order[0]) || 0) + 1);
   }
-  for (const icon of ['🚀', '🛡️', '🍌', '💣', '⚡', '🌀', '🧊', '🧲', '🍄', '🕳️', '🧨', '🎲']) {
-    assert.ok((items.get(icon) || 0) > 20, `道具 ${icon} 触发次数过低: ${items.get(icon)}`);
+  for (const icon of Object.values(fun.ITEM_ICON)) {
+    assert.ok((items.get(icon) || 0) > 15, `道具 ${icon} 触发次数过低: ${items.get(icon)}`);
   }
   for (const d of dogs) {
     const rate = (iWins.get(d) || 0) / 2000;
@@ -389,6 +389,73 @@ test('Discord 满幅美化渲染全链路：候场海报、起跑图、实况动
     assert.equal(podOut.kind, 'raw');
     assert.ok(podOut.body.includes(Buffer.from(`race-done-${id}.jpg`)), '返回颁奖台应附带领奖台海报');
     assert.ok(podOut.body.includes(Buffer.from(`race:${id}:replay`)), '颁奖台态应挂载重看比赛实况按钮');
+  } finally {
+    delete process.env.FORCE_RACE_RENDER;
+  }
+});
+
+test('大逃杀（royale）与炸弹传花（bomb）双新模式：死神线/岩浆吃鸡独吞、炸弹读秒甩锅、6大天气与满幅渲染全链路', async () => {
+  process.env.FORCE_RACE_RENDER = '1';
+  try {
+    // 1) 4 人大逃杀：2 道血红死神线淘汰 2 人，最终冠军独吞 100% 奖池
+    const u1 = mkUser('吃鸡一');
+    const u2 = mkUser('吃鸡二');
+    const u3 = mkUser('吃鸡三');
+    const u4 = mkUser('吃鸡四');
+    const rRoy = dcRace.onCommand({
+      member: { user: { id: u1.discordId } },
+      data: { options: [{ name: '玩法', value: 'royale' }, { name: '人数', value: 4 }, { name: '发车', value: 'full' }, { name: '入场费', value: 10 }] },
+    });
+    assert.ok(rRoy.race);
+    const rid = rRoy.race!;
+    fun.raceJoin(u2, rid); fun.raceJoin(u3, rid); fun.raceJoin(u4, rid);
+    const vr = fun.raceGet(u1.id, rid);
+    assert.equal(vr.ruleset, 'royale');
+    assert.ok(vr.weather && fun.isRaceWeather(vr.weather), '应抽取随机赛场天气');
+    assert.equal(vr.gates.length, 2, '4 人大逃杀应布置 2 道死神线');
+    const winnersR = vr.seats.filter((s) => (s.win || 0) > 0);
+    assert.equal(winnersR.length, 1, '大逃杀模式应仅冠军一人吃鸡独吞奖池');
+    assert.equal(winnersR[0].win, 40, '吃鸡冠军应独拿全部 40 🦴');
+    const royLobby = await raceRender.renderRaceMedia('lobby', { ...vr, phase: 'wait' });
+    const royGif = await raceRender.renderRaceMedia('gif', vr);
+    const royDone = await raceRender.renderRaceMedia('done', vr);
+    assert.ok(royLobby && royGif && royDone, '大逃杀海报/GIF/颁奖台均应成功渲染');
+
+    // 2) 2 人大逃杀：死神岩浆激光墙追猎
+    const resDuel = fun.runPlan([0, 1], undefined, undefined, 'royale');
+    assert.ok(resDuel.lava && resDuel.lava.length >= 2, '2 人大逃杀应生成死神岩浆激光墙轨迹');
+
+    // 3) 4 人炸弹传花：读秒炸弹甩锅与爆破淘汰 + 奖池 100% 分配 + 满幅 GIF 渲染
+    const b1 = mkUser('传花一');
+    const b2 = mkUser('传花二');
+    const b3 = mkUser('传花三');
+    const b4 = mkUser('传花四');
+    const { id: bid } = fun.raceCreate(b1, { ruleset: 'bomb', size: 4, mode: 'full', fee: 10 }, 'dc');
+    fun.raceJoin(b2, bid); fun.raceJoin(b3, bid); fun.raceJoin(b4, bid);
+    const vb = fun.raceGet(b1.id, bid);
+    assert.equal(vb.ruleset, 'bomb');
+    assert.ok(vb.bombLog.length >= 1, '炸弹传花赛应记录炸弹持有人与读秒区间');
+    assert.equal(vb.seats.reduce((sum, s) => sum + (s.win || 0), 0), 40, '炸弹传花赛幸存者应分完 100% 奖池');
+    const bombGif = await raceRender.renderRaceMedia('gif', vb);
+    const bombDone = await raceRender.renderRaceMedia('done', vb);
+    assert.ok(bombGif && bombDone, '炸弹传花赛 GIF 与颁奖台均应成功渲染');
+
+    // 4) 6 大天气全覆盖 + 大逃杀/炸弹传花各 1600 场长期公平性校验
+    const seenW = new Set<string>();
+    const dogs = [0, 1, 2, 3];
+    for (const mode of ['royale', 'bomb'] as const) {
+      const wins = new Map<number, number>(dogs.map((d) => [d, 0]));
+      for (let i = 0; i < 1600; i++) {
+        const r = fun.runPlan(dogs, undefined, undefined, mode);
+        seenW.add(r.weather);
+        wins.set(r.order[0], (wins.get(r.order[0]) || 0) + 1);
+      }
+      for (const d of dogs) {
+        const rate = (wins.get(d) || 0) / 1600;
+        assert.ok(rate > 0.21 && rate < 0.29, `${mode} 模式 dog=${d} 胜率 ${rate.toFixed(4)} 超出公平区间`);
+      }
+    }
+    assert.equal(seenW.size, 6, `应均匀覆盖全部 6 种赛场天气，实际 ${seenW.size} 种`);
   } finally {
     delete process.env.FORCE_RACE_RENDER;
   }

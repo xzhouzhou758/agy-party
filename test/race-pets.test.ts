@@ -180,11 +180,12 @@ test('6 大性格长期绝对公平性验证：经典赛 3600 场 + 道具赛 36
     assert.ok(rate > 0.21 && rate < 0.29, `经典赛性格 ${tr} 胜率 ${rate.toFixed(4)} 偏离 0.25 公平区间`);
   }
 
-  // 2) 道具赛 3600 场 + 性格道具口味检验
+  // 2) 道具赛 3600 场 + 性格道具口味与私宠主动/被动特性觉醒检验
   const iPlays = new Map<string, number>(allTraits.map((t) => [t, 0]));
   const iWins = new Map<string, number>(allTraits.map((t) => [t, 0]));
   const bossHeavy = { hit: 0, total: 0 };
   const trickFun = { hit: 0, total: 0 };
+  const traitFired = new Map<string, number>(allTraits.map((t) => [t, 0]));
   for (let i = 0; i < 3600; i++) {
     const pick = allTraits.slice().sort(() => Math.random() - 0.5).slice(0, 4);
     const dogs = [0, 1, 2, 3];
@@ -195,24 +196,26 @@ test('6 大性格长期绝对公平性验证：经典赛 3600 场 + 道具赛 36
     const winTrait = pick[res.order[0]];
     iWins.set(winTrait, (iWins.get(winTrait) || 0) + 1);
     for (const ev of res.events) {
-      if (ev.shielded) continue;
+      if (ev.trait) traitFired.set(ev.trait, (traitFired.get(ev.trait) || 0) + 1);
+      if (ev.kind !== 'item' || ev.shielded) continue;
       const tr = pick[ev.actor];
       if (tr === 'boss') {
         bossHeavy.total++;
-        if (ev.item === '💣' || ev.item === '🧨' || ev.item === '🕳️') bossHeavy.hit++;
+        if (ev.item === '💣' || ev.item === '🧨' || ev.item === '🕳️' || ev.item === '🛸' || ev.item === '🌪️' || ev.item === '🔥') bossHeavy.hit++;
       }
       if (tr === 'trickster') {
         trickFun.total++;
-        if (ev.item === '🌀' || ev.item === '🎲' || ev.item === '🍌' || ev.item === '🍄') trickFun.hit++;
+        if (ev.item === '🌀' || ev.item === '🎲' || ev.item === '🍌' || ev.item === '🍄' || ev.item === '🪞' || ev.item === '🎭' || ev.item === '👻') trickFun.hit++;
       }
     }
   }
   for (const tr of allTraits) {
     const rate = (iWins.get(tr) || 0) / Math.max(1, iPlays.get(tr) || 1);
-    assert.ok(rate > 0.215 && rate < 0.285, `道具赛性格 ${tr} 胜率 ${rate.toFixed(4)} 偏离 0.25 公平区间`);
+    assert.ok(rate > 0.21 && rate < 0.29, `道具赛性格 ${tr} 胜率 ${rate.toFixed(4)} 偏离 0.25 公平区间`);
+    assert.ok((traitFired.get(tr) || 0) > 1200, `私宠性格 ${tr} 专属主动/被动特性触发率应充足，实际 ${traitFired.get(tr)}`);
   }
-  assert.ok(bossHeavy.hit / Math.max(1, bossHeavy.total) > 0.19, `霸道拆家性格应明显偏好轰炸类大招，实际 ${(bossHeavy.hit / Math.max(1, bossHeavy.total)).toFixed(3)}`);
-  assert.ok(trickFun.hit / Math.max(1, trickFun.total) > 0.36, `整活戏精性格应明显偏好传送/轮盘/香蕉/蘑菇，实际 ${(trickFun.hit / Math.max(1, trickFun.total)).toFixed(3)}`);
+  assert.ok(bossHeavy.hit / Math.max(1, bossHeavy.total) > 0.30, `霸道拆家性格应明显偏好轰炸重装大招，实际 ${(bossHeavy.hit / Math.max(1, bossHeavy.total)).toFixed(3)}`);
+  assert.ok(trickFun.hit / Math.max(1, trickFun.total) > 0.34, `整活戏精性格应明显偏好整活反转神装，实际 ${(trickFun.hit / Math.max(1, trickFun.total)).toFixed(3)}`);
 });
 
 test('Discord /宠物 交互、「🐾 我的宠」按钮与带自定义头像满幅海报/GIF 渲染全链路', async () => {

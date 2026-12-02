@@ -20,7 +20,25 @@ export const LANE = 24;         // 跑道格数（加长以清晰呈现倒跑、
 const TOKEN_TTL = 14 * 60e3;    // 交互令牌 15 分钟过期，留 1 分钟余量
 const MEDAL = ['🥇', '🥈', '🥉'];
 const MODE: Record<string, string> = { full: '人齐就跑', ready: '全员准备' };
-const RULESET: Record<string, string> = { classic: '经典赛', item: '🎁 道具赛' };
+const RULESET: Record<string, string> = {
+  classic: '经典赛',
+  item: '🎁 道具赛',
+  royale: '☠️ 大逃杀',
+  bomb: '💣 炸弹传花',
+};
+const RULESET_ICON: Record<string, string> = {
+  classic: '🐶',
+  item: '🎁',
+  royale: '☠️',
+  bomb: '💣',
+};
+const rulesetTag = (rs?: string) => (rs && rs !== 'classic' && RULESET[rs] ? ` · ${RULESET[rs]}` : '');
+const rulesetIcon = (rs?: string) => (rs && RULESET_ICON[rs]) || '🐶';
+const weatherTag = (w?: string | null) => {
+  if (!w || !fun.isRaceWeather(w)) return '';
+  const def = fun.RACE_WEATHER_MAP[w];
+  return ` · ${def.emoji}${def.name}`;
+};
 export const DEFAULTS = { size: 3, mode: 'full', fee: 5, ruleset: 'classic' as fun.RaceRuleset };
 
 db.exec(`CREATE TABLE IF NOT EXISTS fun_race_dc (
@@ -42,6 +60,8 @@ export type View = {
   id: number; size: number; mode: string; ruleset?: fun.RaceRuleset; fee: number; pot: number; phase: string; startAt: number | null; endAt: number | null;
   order: number[] | null; plan: Record<string, number[]> | null;
   tracks?: Record<string, [number, number][]> | null; boxes?: fun.RaceBox[];
+  weather?: fun.RaceWeatherId | null; traps?: fun.RaceTrap[]; gates?: fun.RaceKillGate[];
+  lava?: [number, number][]; bombLog?: fun.RaceBombSpan[];
   events?: fun.RaceEvent[]; voided?: boolean; swept?: boolean; stats?: fun.RaceStats | null;
   seats: Seat[];
 };
@@ -180,13 +200,19 @@ export function trackLines(v: View, t: number): string[] {
       } else {
         const recent = [...active].reverse().find((e) => t - e.at < 2400 && (e.actor === s.dog || e.targets.includes(s.dog)));
         if (recent) {
-          if (recent.fx === 'shield' && recent.shielded && recent.actor === s.dog) tail = ' 🛡️挡下';
+          if ((recent.kind === 'trait' || recent.trait) && recent.actor === s.dog) tail = ` ✨${recent.badge || '觉醒'}`;
+          else if (recent.fx === 'mirror' && recent.shielded && recent.actor === s.dog) tail = ' 🪞弹反';
+          else if (recent.fx === 'star' && recent.actor === s.dog) tail = ' 🌈无敌星';
+          else if (recent.fx === 'ghost' && recent.actor === s.dog) tail = ' 👻幽灵';
+          else if (recent.fx === 'shield' && recent.shielded && recent.actor === s.dog) tail = ' 🛡️挡下';
           else if (recent.fx === 'freeze' && recent.targets.includes(s.dog)) tail = ' 🧊冰冻';
           else if (recent.fx === 'bomb' && recent.targets.includes(s.dog)) tail = ' 💥挨炸';
           else if (recent.fx === 'bolt' && recent.targets.includes(s.dog)) tail = ' ⚡缩小';
           else if (recent.fx === 'swap') tail = ' 🌀换位';
           else if (recent.fx === 'shuffle') tail = ' 🎲洗牌';
-          else if ((recent.fx === 'boost' || recent.fx === 'magnet' || recent.kind === 'boost') && recent.actor === s.dog) tail = ` ${recent.item || '⚡'}冲`;
+          else if (recent.fx === 'rewind') tail = ' ⏱️倒流';
+          else if (recent.fx === 'hotpotato' && recent.targets.includes(s.dog)) tail = ' 💣持弹';
+          else if ((recent.fx === 'boost' || recent.fx === 'magnet' || recent.fx === 'vampire' || recent.fx === 'chain' || recent.kind === 'boost') && recent.actor === s.dog) tail = ` ${recent.item || '⚡'}冲`;
           else if ((recent.kind === 'stumble' && recent.actor === s.dog) || ((recent.kind === 'clash' || recent.fx === 'stumble') && recent.targets.includes(s.dog))) tail = ' 💫晕';
           else if (hasActiveShield(active, s.dog, effT)) tail = ' 🛡️';
         } else if (hasActiveShield(active, s.dog, effT)) {
@@ -199,8 +225,8 @@ export function trackLines(v: View, t: number): string[] {
   return [trackRuler(), ...rows];
 }
 function head(v: View) {
-  const icon = v.ruleset === 'item' ? '🎁' : '🐶';
-  const rTag = v.ruleset === 'item' ? ' · 道具赛' : '';
+  const icon = rulesetIcon(v.ruleset);
+  const rTag = rulesetTag(v.ruleset);
   return `${icon} **赛狗 #${v.id}${rTag}** · ${MODE[v.mode] || v.mode} · 入场费 ${v.fee}🦴 · 奖池 ${v.pot}🦴 · ${v.seats.length}/${v.size}`;
 }
 // 只列已入座的；名字统一补到 3 个字宽，对齐
@@ -228,14 +254,14 @@ function waitComponents(v: View): any[] {
   rows.push({ type: 1, components: btn });
   return rows;
 }
-/** 挑选赛后展示的关键战报（最多 8 条：必保淘汰/清场/洗牌等高潮事件 + 首尾关键帧）。 */
+/** 挑选赛后展示的关键战报（最多 8 条：必保淘汰/清场/私宠特性/时光倒流/魔镜/洗牌等高潮事件 + 首尾关键帧）。 */
 function pickSummaryEvents(events: fun.RaceEvent[], max = 8): fun.RaceEvent[] {
   if (events.length <= max) return events;
   const picked = new Set<number>();
   picked.add(0);
   picked.add(events.length - 1);
   events.forEach((e, i) => {
-    if (isOutEv(e) || e.kind === 'void' || e.fx === 'shuffle' || e.fx === 'swap' || e.fx === 'bomb') picked.add(i);
+    if (isOutEv(e) || e.kind === 'void' || e.kind === 'trait' || e.fx === 'shuffle' || e.fx === 'swap' || e.fx === 'bomb' || e.fx === 'mirror' || e.fx === 'rewind' || e.fx === 'ufo') picked.add(i);
   });
   for (let i = events.length - 2; i >= 1 && picked.size < max; i--) picked.add(i);
   return [...picked].sort((a, b) => a - b).slice(0, max).map((i) => events[i]);
@@ -249,7 +275,7 @@ function resolveStats(v: View): fun.RaceStats | null {
   if (v.stats) return v.stats;
   if (!v.plan && !v.tracks) return null;
   const dur = v.endAt && v.startAt ? Math.max(0, v.endAt - v.startAt) : 0;
-  return fun.raceStats(v.tracks, v.plan, v.order, v.events || [], dur);
+  return fun.raceStats(v.tracks, v.plan, v.order, v.events || [], dur, v.weather || undefined);
 }
 
 /** 房间消息在 now 这一刻应该长什么样；done = 以后不会再变了。 */
@@ -258,7 +284,7 @@ export function render(v: View, now = Date.now()): Msg & { done: boolean } {
   if (v.phase === 'gone' || !v.order || v.startAt == null) return { content: `🐶 **赛狗 #${v.id}** · 已解散，入场费已退`, components: [], done: true };
   const t = now - v.startAt;
   const events = v.events || [];
-  const modeTag = v.ruleset === 'item' ? ' · 道具赛' : '';
+  const modeTag = rulesetTag(v.ruleset) + weatherTag(v.weather);
   if (v.endAt != null && now >= v.endAt) {
     const st = resolveStats(v);
     if (v.voided) {
@@ -284,18 +310,18 @@ export function render(v: View, now = Date.now()): Msg & { done: boolean } {
     });
     const shownEvs = pickSummaryEvents(events, 8);
     const evNote = shownEvs.length ? '\n' + shownEvs.map((e) => `> \`${fmtSec(e.at)}\` ${formatEvent(v, e)}`).join('\n') : '';
-    const badges: string[] = [v.swept ? `奖池 ${v.pot}🦴 · 🔥 独吞全池` : `奖池 ${v.pot}🦴`];
+    const badges: string[] = [v.ruleset === 'royale' ? `奖池 ${v.pot}🦴 · ☠️ 吃鸡独吞` : v.swept ? `奖池 ${v.pot}🦴 · 🔥 独吞全池` : `奖池 ${v.pot}🦴`];
     if (st) {
       if (st.durationMs > 0) badges.push(fmtSec(st.durationMs));
       if (st.leadChanges >= 2) badges.push(`🔄 ${st.leadChanges}次易主`);
-      if (st.closeGapMs != null && st.closeGapMs < 400) badges.push(`📸 ${(st.closeGapMs / 1000).toFixed(2)}s绝杀`);
+      if (st.traitCount > 0) badges.push(`✨ ${st.traitCount}次特性觉醒`);
+      if (st.closeGapMs != null && st.closeGapMs < 480) badges.push(`📸 ${(st.closeGapMs / 1000).toFixed(2)}s绝杀`);
       else if (st.comeback && !v.swept) badges.push('🔥 绝地逆转');
     }
     return { content: `🏁 **赛狗 #${v.id}${modeTag}** · ${badges.join(' · ')}\n` + block(lines) + evNote, components: [], done: true };
   }
   const active = events.filter((e) => t >= e.at);
   const latest = active[active.length - 1];
-  // 计算当前在场动物的实时进度与胶着度，生成动态赛段标题
   const alivePos: number[] = [];
   for (const s of v.seats) {
     if (active.some((e) => isOutEv(e) && e.targets.includes(s.dog))) continue;
@@ -310,12 +336,12 @@ export function render(v: View, now = Date.now()): Msg & { done: boolean } {
     : leadP < 0.28
       ? '🏃 起步抢位！'
       : leadP < 0.72
-        ? (v.ruleset === 'item' ? '🎁 道具乱斗！' : '🔥 中盘混战！')
+        ? (v.ruleset === 'item' ? '🎁 24神装乱斗！' : v.ruleset === 'royale' ? '☠️ 死神大逃杀！' : v.ruleset === 'bomb' ? '💣 炸弹疯狂甩锅！' : '🔥 中盘群戏混战！')
         : closeBattle
           ? '📸 贴身肉搏！！'
           : '⚡ 终极冲刺！！';
   if (latest && (isOutEv(latest) || latest.kind === 'void' || t - latest.at < 3000)) {
-    const pfx = latest.kind === 'void' || latest.kind === 'sweep' ? '🚨' : latest.item || '⚡';
+    const pfx = latest.kind === 'void' || latest.kind === 'sweep' ? '🚨' : latest.item || latest.icon || '⚡';
     tag = `${pfx} ${latest.title}`;
   }
   const timeTag = t >= 0 ? ` · ${fmtSec(t)}` : '';
@@ -323,7 +349,7 @@ export function render(v: View, now = Date.now()): Msg & { done: boolean } {
   const banner = recentFeed.length
     ? recentFeed.map((e, idx) => `> ${idx === recentFeed.length - 1 ? '▶ ' : ''}\`${fmtSec(e.at)}\` ${formatEvent(v, e)}`).join('\n') + '\n'
     : '';
-  const icon = v.ruleset === 'item' ? '🎁' : '🐶';
+  const icon = rulesetIcon(v.ruleset);
   return { content: `${icon} **赛狗 #${v.id}${modeTag}** · ${tag}${timeTag}\n` + banner + block(trackLines(v, t)), components: [], done: false };
 }
 
@@ -331,8 +357,8 @@ export const jumpLink = (guild: string, channel: string, message: string) => `ht
 /** 发车后的房间消息：已发车 + 去比赛消息的链接；跑完补一行带用户 ID 的冠军或作废说明。 */
 export function renderRoom(v: View, link = '', now = Date.now()): Msg & { done: boolean } {
   if (v.phase === 'wait' || v.phase === 'gone' || !v.order || v.startAt == null) return render(v, now);
-  const icon = v.ruleset === 'item' ? '🎁' : '🐶';
-  const modeTag = v.ruleset === 'item' ? ' · 道具赛' : '';
+  const icon = rulesetIcon(v.ruleset);
+  const modeTag = rulesetTag(v.ruleset) + weatherTag(v.weather);
   let content = `${icon} **赛狗 #${v.id}${modeTag}** · 已发车${link ? ` → [看比赛](${link})` : ''}`;
   const done = v.endAt != null && now >= v.endAt;
   if (done) {
@@ -344,11 +370,13 @@ export function renderRoom(v: View, link = '', now = Date.now()): Msg & { done: 
       const d = v.order[0], s = v.seats.find((x) => x.dog === d);
       const sw = v.swept ? (v.events || []).find((e) => e.kind === 'sweep' || isOutEv(e)) : null;
       const st = resolveStats(v);
-      const tail = sw
-        ? ` · 🔥${sw.title.replace(/[！!]+$/, '')}`
-        : st && st.closeGapMs != null && st.closeGapMs < 400
-          ? ` · 📸${(st.closeGapMs / 1000).toFixed(2)}s绝杀`
-          : st?.comeback ? ' · 🔥绝地逆转' : '';
+      const tail = v.ruleset === 'royale'
+        ? ' · ☠️吃鸡独吞'
+        : sw
+          ? ` · 🔥${sw.title.replace(/[！!]+$/, '')}`
+          : st && st.closeGapMs != null && st.closeGapMs < 480
+            ? ` · 📸${(st.closeGapMs / 1000).toFixed(2)}s绝杀`
+            : st?.comeback ? ' · 🔥绝地逆转' : '';
       content += `\n🏆 冠军 ${d + 1} 号 ${seatE(s, d)} ${dogOf(v, d)}${s?.win ? ` +${s.win}🦴` : ''}${tail}`;
     }
   }
@@ -375,7 +403,7 @@ function replayButton(raceId: number, mode: 'replay' | 'podium'): any[] {
 /** 赛后满幅领奖台海报搭配的精简文字战报（带静默 <@用户ID> 高亮，不重复画 ASCII 跑道）。 */
 function richDoneCaption(v: View): string {
   const events = v.events || [];
-  const modeTag = v.ruleset === 'item' ? ' · 道具赛' : '';
+  const modeTag = rulesetTag(v.ruleset) + weatherTag(v.weather);
   if (v.voided) {
     const shown = pickSummaryEvents(events, 5);
     const evNote = shown.length ? '\n' + shown.map((e) => `> \`${fmtSec(e.at)}\` ${formatEvent(v, e)}`).join('\n') : '';
@@ -383,8 +411,9 @@ function richDoneCaption(v: View): string {
   }
   const d = v.order?.[0];
   const winSeat = d != null ? v.seats.find((x) => x.dog === d) : undefined;
+  const tailTag = v.ruleset === 'royale' ? ' · ☠️ 吃鸡独吞' : (v.swept ? ' · 🔥 独吞全池' : '');
   const headLine = d != null
-    ? `🏆 **赛狗 #${v.id}${modeTag}** · 冠军 ${dogOf(v, d)}${winSeat?.win ? ` **+${winSeat.win}🦴**` : ''}${v.swept ? ' · 🔥 独吞全池' : ''}`
+    ? `🏆 **赛狗 #${v.id}${modeTag}** · 冠军 ${dogOf(v, d)}${winSeat?.win ? ` **+${winSeat.win}🦴**` : ''}${tailTag}`
     : `🏁 **赛狗 #${v.id}${modeTag}** · 比赛结束`;
   const shown = pickSummaryEvents(events, 6);
   const evNote = shown.length ? '\n' + shown.map((e) => `> \`${fmtSec(e.at)}\` ${formatEvent(v, e)}`).join('\n') : '';
@@ -413,7 +442,7 @@ async function renderDoneMsg(v: View, now = Date.now()): Promise<Msg & { done: b
 }
 
 function buildReplayMsg(v: View, gif: MediaFile): Msg & { done: boolean } {
-  const modeTag = v.ruleset === 'item' ? ' · 道具赛' : '';
+  const modeTag = rulesetTag(v.ruleset) + weatherTag(v.weather);
   return {
     content: `-# 🎬 **赛狗 #${v.id}${modeTag}** · 比赛实况回放`,
     components: replayButton(v.id, 'podium'),
@@ -774,7 +803,7 @@ async function animate(race: number) {
     if (waitStart > 100) await sleep(waitStart);
     if (!targetsOf(race).length) return;
 
-    const modeTag = v0.ruleset === 'item' ? ' · 道具赛' : '';
+    const modeTag = rulesetTag(v0.ruleset) + weatherTag(v0.weather);
     const liveMsg: Msg & { done: boolean } = {
       content: `-# 🏁 **赛狗 #${v0.id}${modeTag}** · 实况直播中（跑完自动揭晓颁奖台）`,
       components: [],
@@ -785,9 +814,11 @@ async function animate(race: number) {
     const gifPostedAt = Date.now();
     pushRaceViews(race, v0, liveMsg, gifPostedAt);
 
-    // 按「实况 GIF 真正发出时刻 + 比赛时长 + 2.6s 冲线定格」计总展示窗，确保绝不提前截断冲线瞬间
-    const raceDur = Math.max(4000, endAt - startAt);
-    const waitEnd = Math.max(endAt + 2600, gifPostedAt + raceDur + 2600) - Date.now();
+    // 按「实况 GIF 真正发出时刻 + 比赛时长 + 慢镜余量 + 2.6s 冲线定格」计总展示窗，确保绝不提前截断冲线瞬间
+    const st0 = resolveStats(v0);
+    const slowExtra = (!v0.voided && !v0.swept && st0?.closeGapMs != null && st0.closeGapMs < 480) ? 1000 : 0;
+    const raceDur = Math.max(4000, endAt - startAt) + slowExtra;
+    const waitEnd = Math.max(endAt + 2600 + slowExtra, gifPostedAt + raceDur + 2600) - Date.now();
     if (waitEnd > 0) await sleep(waitEnd);
     if (!targetsOf(race).length) return;
 

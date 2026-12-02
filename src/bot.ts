@@ -234,7 +234,15 @@ export async function registerCommands(): Promise<void> {
     {
       name: '赛狗', description: '开一场真人赛狗（不填参数就进最新一个等人的房）', type: 1,
       options: [
-        { name: '玩法', description: '经典赛（随机名场面意外）或 道具赛（赛道问号道具箱乱斗）', type: 3, required: false, choices: [{ name: '🐕 经典赛', value: 'classic' }, { name: '🎁 道具赛', value: 'item' }] },
+        {
+          name: '玩法', description: '4大模式：经典赛 / 24神装道具赛 / 血红死神线大逃杀 / 定时炸弹传花', type: 3, required: false,
+          choices: [
+            { name: '🐕 经典赛（天气+群戏）', value: 'classic' },
+            { name: '🎁 道具赛（24神装+陷阱）', value: 'item' },
+            { name: '☠ 大逃杀（死神线吃鸡）', value: 'royale' },
+            { name: '💣 炸弹传花（读秒甩锅）', value: 'bomb' },
+          ],
+        },
         { name: '人数', description: '几个人比', type: 4, required: false, choices: Array.from({ length: RACE_SIZES[1] - RACE_SIZES[0] + 1 }, (_, k) => ({ name: `${RACE_SIZES[0] + k} 人`, value: RACE_SIZES[0] + k })) },
         { name: '发车', description: '什么时候发车', type: 3, required: false, choices: [{ name: '人齐就跑', value: 'full' }, { name: '全员准备', value: 'ready' }] },
         { name: '入场费', description: '每人交多少骨头', type: 4, required: false, choices: FEES.map((f) => ({ name: `${f} 根`, value: f })) },

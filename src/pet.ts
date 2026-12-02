@@ -24,6 +24,7 @@ export type PetTraitDef = {
   emoji: string;
   ability: string;
   tag: string;
+  color: string;
   desc: string;
 };
 
@@ -32,49 +33,55 @@ export const PET_TRAITS: readonly PetTraitDef[] = [
     id: 'sprint',
     name: '暴走冲锋',
     emoji: '⚡',
-    ability: '火箭脾气',
-    tag: '大起大落',
-    desc: '冲刺爆发极猛但也容易过冲打滑，全程过山车节奏，自带氮气飙车与刹车失灵专属演出。',
+    ability: '氮气过载',
+    tag: '爆发飙车',
+    color: '#f59f00',
+    desc: '专属特性「氮气过载」：赛中燃爆尾焰开启极速冲刺狂飙超车，冲刺后伴随短暂引擎过热冒烟，大起大落过山车手感。',
   },
   {
     id: 'steady',
     name: '佛系稳健',
     emoji: '🐢',
-    ability: '心如止水',
-    tag: '稳中求进',
-    desc: '步调沉稳起伏小，眩晕减速与加速时长双双减震收敛，自带原地打坐与集体躺平专属演出。',
+    ability: '禅定金钟',
+    tag: '免控巡航',
+    color: '#12b886',
+    desc: '专属特性「禅定金钟」：自带护心气场，首次遭遇打滑/冰冻/倒跑/导弹眩晕时闪出金钟直接化劲免控并顺势平稳提速。',
   },
   {
     id: 'trickster',
     name: '整活戏精',
     emoji: '🎭',
-    ability: '搞事体质',
-    tag: '爱搞反转',
-    desc: '天生戏多爱互动，经典赛爱互换互撞，道具赛偏爱传送门、轮盘、香蕉皮与毒蘑菇。',
+    ability: '顺手牵羊',
+    tag: '偷技碰瓷',
+    color: '#9c36b5',
+    desc: '专属特性「顺手牵羊」：赛中能隔空顺走对手的加速/护盾/魔镜，或戏精假摔碰瓷拉前排急刹；道具赛偏爱传送门、轮盘与魔镜。',
   },
   {
     id: 'glutton',
     name: '干饭吃货',
     emoji: '🍖',
-    ability: '闻香暴走',
-    tag: '停吃猛蹿',
-    desc: '半路容易刹停偷吃，闻到终点烤肉香又会狂流口水暴冲，自带吃货专属搞笑剧本。',
+    ability: '暴食反吃',
+    tag: '吃陷阱冲',
+    color: '#e8590c',
+    desc: '专属特性「暴食反吃」：吃到香蕉皮/毒蘑菇/冰霜陷阱时有高概率当场一口炫掉反手暴冲，常规赛还会闻到终点烤肉香绝地狂飙。',
   },
   {
     id: 'lucky',
     name: '锦鲤欧皇',
     emoji: '🍀',
-    ability: '奇遇体质',
-    tag: '玄学反杀',
-    desc: '总能触发神奇转折，道具赛偏爱铁锅盾、吸铁石与闪电等奇遇道具，戏剧感拉满。',
+    ability: '欧皇附体',
+    tag: '暴击闪避',
+    color: '#2b8a3e',
+    desc: '专属特性「欧皇附体」：道具赛撞箱易触发黄金暴击升级神装，被导弹锁头时可能触发欧气哑弹，关键时刻踩中彩虹顺风反杀。',
   },
   {
     id: 'boss',
     name: '霸道拆家',
     emoji: '🔥',
-    ability: '全场我最大',
-    tag: '火力轰炸',
-    desc: '脾气火爆爱拆跑道，道具赛偏爱追踪导弹、蓝龟核弹与终极黑洞等重装大招。',
+    ability: '霸王震波',
+    tag: '撞飞拆道',
+    color: '#e03131',
+    desc: '专属特性「霸王震波」：开启重装红焰霸体碾压冲锋，沿途踩碎赛道陷阱并震飞擦肩对手；道具赛偏爱核弹、UFO 与终极黑洞。',
   },
 ] as const;
 
@@ -89,7 +96,8 @@ export function isPetTrait(v: unknown): v is PetTraitId {
 export type TraitDramaKind = 'boost' | 'stumble' | 'clash' | 'reverse' | 'swap' | 'vanish' | 'ko' | 'sweep' | 'void';
 export type TraitDramaFx =
   | 'eaten' | 'flee' | 'fly' | 'drop'
-  | 'swap' | 'shuffle' | 'reverse' | 'shield' | 'bomb' | 'bolt' | 'boost' | 'stumble' | 'freeze' | 'magnet';
+  | 'swap' | 'shuffle' | 'reverse' | 'shield' | 'mirror' | 'bomb' | 'bolt' | 'boost' | 'stumble' | 'freeze' | 'magnet'
+  | 'rewind' | 'chain' | 'ghost' | 'star' | 'tornado' | 'vampire' | 'ufo' | 'equalize' | 'trait' | 'weather' | 'hotpotato';
 export type TraitDramaItem = { title: string; text: string; badge: string; icon?: string; fx?: TraitDramaFx };
 
 // 6 大性格全套 9 幕专属事件剧本（统一使用 {a}/{t} 占位符，自动渲染为玩家与自定义宠物名）

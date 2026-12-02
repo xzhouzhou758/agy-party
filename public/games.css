@@ -844,5 +844,90 @@ html[data-theme=dark] .fp-dlg{background:rgba(22,27,40,.96);box-shadow:0 24px 60
   .ft-gn small{font-size:9px}
 }
 @media (prefers-reduced-motion:reduce){
-  .ft-dog.run .ft-e.custom{animation:none!important}
+  .ft-dog.run .ft-e.custom,.ft-dog.trait-on::before,.ft-dog.has-bomb::before,.ft-dog.star-on::before,.ft-killgate.warn,.ft-box.gold{animation:none!important}
+}
+
+/* —— 赛狗玩法全面升级：4 模式、6 天气赛道换皮、紫金盲盒、实体陷阱、死神线、岩浆墙、黑金私宠觉醒 —— */
+.frc-rs-seg{flex-wrap:wrap}
+.chip.royale-mode{background:linear-gradient(135deg,rgba(224,49,49,.2),rgba(184,20,36,.22));color:#c92a2a;font-weight:750}
+html[data-theme=dark] .chip.royale-mode{color:#ff8787}
+.chip.bomb-mode{background:linear-gradient(135deg,rgba(247,103,7,.22),rgba(235,58,74,.18));color:#d9480f;font-weight:750}
+html[data-theme=dark] .chip.bomb-mode{color:#ffa94d}
+.chip.weather-chip{font-weight:700;background:var(--fill-2);color:var(--ink)}
+.chip.weather-chip.w-ice{background:rgba(34,139,230,.16);color:#1971c2}
+.chip.weather-chip.w-storm{background:rgba(76,110,245,.16);color:#3b5bdb}
+.chip.weather-chip.w-lava{background:rgba(232,89,12,.18);color:#d9480f}
+.chip.weather-chip.w-neon{background:rgba(156,54,181,.18);color:#862e9c}
+html[data-theme=dark] .chip.weather-chip.w-ice{color:#74c0fc}
+html[data-theme=dark] .chip.weather-chip.w-storm{color:#91a7ff}
+html[data-theme=dark] .chip.weather-chip.w-lava{color:#ffa94d}
+html[data-theme=dark] .chip.weather-chip.w-neon{color:#da77f2}
+.fprz .royale-p{color:#c92a2a;font-weight:800}
+html[data-theme=dark] .fprz .royale-p{color:#ff8787}
+.frc-evtag.bomb{background:linear-gradient(135deg,rgba(247,103,7,.2),rgba(224,49,49,.18));color:#d9480f}
+html[data-theme=dark] .frc-evtag.bomb{color:#ffa94d}
+
+/* 6 大赛场天气视觉赛道换皮 */
+.ft.w-ice{background:repeating-linear-gradient(90deg,#8bc0e4 0 28px,#9ccce9 28px 56px)}
+.ft.w-ice .ft-rail{background:repeating-linear-gradient(90deg,#d8eefc 0 20px,#c2e2f8 20px 40px)}
+.ft.w-storm{background:repeating-linear-gradient(90deg,#6c5646 0 28px,#765e4d 28px 56px)}
+.ft.w-storm .ft-rail{background:repeating-linear-gradient(90deg,#234a46 0 20px,#1d3d3a 20px 40px)}
+.ft.w-wind{background:repeating-linear-gradient(90deg,#c49a5d 0 28px,#cfa668 28px 56px)}
+.ft.w-wind .ft-rail{background:repeating-linear-gradient(90deg,#947c44 0 20px,#826c3a 20px 40px)}
+.ft.w-lava{background:repeating-linear-gradient(90deg,#4a2e30 0 28px,#563436 28px 56px)}
+.ft.w-lava .ft-rail{background:repeating-linear-gradient(90deg,#e4521c 0 20px,#c43412 20px 40px)}
+.ft.w-neon{background:repeating-linear-gradient(90deg,#201a42 0 28px,#282052 28px 56px);box-shadow:inset 0 0 0 1.5px rgba(72,232,255,.45)}
+.ft.w-neon .ft-rail{background:repeating-linear-gradient(90deg,#562aa4 0 20px,#3e1c80 20px 40px)}
+
+/* 紫金超级盲盒与赛道实体陷阱 */
+.ft-box.gold{background:linear-gradient(145deg,#ae3ec9,#f59f00);box-shadow:0 0 12px rgba(218,119,242,.85),inset 0 1px 0 rgba(255,255,255,.85);animation:ft-gold-box .8s ease-in-out infinite alternate}
+@keyframes ft-gold-box{from{transform:translateY(-2px) scale(1);filter:brightness(1)}to{transform:translateY(2px) scale(1.14);filter:brightness(1.18)}}
+.ft-trap{position:absolute;top:50%;z-index:2;display:grid;place-items:center;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;font-size:14px;line-height:1;pointer-events:none}
+.ft-trap.banana{background:rgba(255,224,62,.28);box-shadow:0 0 0 1.5px rgba(255,224,62,.85)}
+.ft-trap.icemine{background:rgba(116,192,252,.28);box-shadow:0 0 0 1.5px rgba(116,192,252,.92)}
+
+/* 大逃杀死神红线 & 2 人死神岩浆激光墙 */
+.ft-killgate{position:absolute;top:0;bottom:0;width:0;border-left:2.5px solid rgba(238,38,54,.92);font-style:normal;z-index:3}
+.ft-killgate span{position:absolute;top:-2px;left:-9px;font-size:13px;line-height:1;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
+.ft-killgate.warn{border-left-width:3.5px;border-left-color:#ffd43b;animation:ft-kg-flash .22s linear infinite alternate}
+.ft-killgate.done{opacity:.38}
+@keyframes ft-kg-flash{from{border-left-color:#ff3b4e}to{border-left-color:#ffe066}}
+.ft-lava{position:absolute;top:16px;bottom:16px;left:var(--gate);z-index:2;pointer-events:none;
+  background:linear-gradient(90deg,rgba(206,36,24,.72),rgba(247,103,7,.58) 88%,rgba(255,224,96,.95));
+  border-right:3px solid #ffe066;box-shadow:6px 0 18px rgba(247,103,7,.65)}
+
+/* 私宠黑金觉醒光环 / 反射魔镜 / 彩虹无敌星 / 幽灵 / 定时炸弹读秒 */
+.ft-dog.trait-on::before{content:"";position:absolute;inset:-6px -8px;border-radius:50%;pointer-events:none;
+  border:2.5px solid #ffd43b;background:radial-gradient(circle,rgba(255,224,102,.32),rgba(245,159,0,.18));
+  box-shadow:0 0 16px rgba(255,212,59,.92);animation:ft-trait-pulse .42s ease-in-out infinite alternate}
+@keyframes ft-trait-pulse{from{transform:scale(.95)}to{transform:scale(1.16)}}
+.ft-dog.mirrored::before{content:"";position:absolute;inset:-5px -7px;border-radius:50%;pointer-events:none;
+  border:2.5px solid #da77f2;background:radial-gradient(circle,rgba(218,119,242,.26),rgba(121,80,242,.22));box-shadow:0 0 14px rgba(190,104,248,.8)}
+.ft-dog.star-on::before{content:"";position:absolute;inset:-6px -8px;border-radius:50%;pointer-events:none;
+  border:2.5px solid #ff6b6b;box-shadow:0 0 16px rgba(255,107,107,.85);animation:ft-rainbow .45s linear infinite}
+@keyframes ft-rainbow{0%{border-color:#ff6b6b;box-shadow:0 0 14px #ff6b6b}33%{border-color:#ffd43b;box-shadow:0 0 14px #ffd43b}66%{border-color:#38d9a9;box-shadow:0 0 14px #38d9a9}100%{border-color:#b197fc;box-shadow:0 0 14px #b197fc}}
+.ft-dog.ghost-on .ft-e{opacity:.48;filter:drop-shadow(0 0 10px rgba(177,151,252,.9))}
+.ft-dog.has-bomb::before{content:"";position:absolute;inset:-6px -8px;border-radius:50%;pointer-events:none;
+  border:2.5px solid #ff3b4e;background:radial-gradient(circle,rgba(255,61,61,.35),rgba(255,146,43,.22));
+  box-shadow:0 0 16px rgba(255,59,78,.95);animation:ft-trait-pulse .24s ease-in-out infinite alternate}
+
+.ft-tag.trait{background:linear-gradient(135deg,#2b2008,#4a330c);color:#ffe066;border:1px solid #ffd43b;box-shadow:0 0 10px rgba(255,212,59,.55)}
+.ft-tag.mirror{background:linear-gradient(135deg,#9c36b5,#7950f2)}
+.ft-tag.star{background:linear-gradient(135deg,#f06595,#f59f00,#20c997)}
+.ft-tag.hotbomb{background:linear-gradient(135deg,#e03131,#d9480f);color:#fff3bf;border:1px solid #ffd43b;font-family:var(--mono)}
+
+.ft-news.trait{background:linear-gradient(120deg,rgba(44,32,10,.92),rgba(78,54,14,.88));border-color:#f59f00;color:#fff8e6}
+.ft-news.trait .ft-news-b{background:linear-gradient(135deg,#f59f00,#fab005);color:#2b1c04}
+.ft-news.weather{background:linear-gradient(120deg,rgba(34,139,230,.18),rgba(21,170,191,.14));border-color:rgba(34,139,230,.45)}
+.ft-news.weather .ft-news-b{background:linear-gradient(135deg,#228be6,#15aabf)}
+.ft-news.mirror,.ft-news.star{background:linear-gradient(120deg,rgba(156,54,181,.18),rgba(240,101,149,.14));border-color:rgba(174,62,201,.42)}
+.ft-news.mirror .ft-news-b,.ft-news.star .ft-news-b{background:linear-gradient(135deg,#ae3ec9,#f06595)}
+.fev-item.trait{background:linear-gradient(120deg,rgba(245,159,0,.16),rgba(255,212,59,.12));border-color:rgba(245,159,0,.48)}
+.fev-item.weather{background:rgba(34,139,230,.12);border-color:rgba(34,139,230,.32)}
+.fev-item.mirror,.fev-item.star{background:rgba(156,54,181,.12);border-color:rgba(174,62,201,.32)}
+.fhl.trait{background:linear-gradient(135deg,rgba(245,159,0,.22),rgba(255,212,59,.18));color:#b35c00;border:1px solid rgba(245,159,0,.42)}
+html[data-theme=dark] .fhl.trait{color:#ffe066}
+
+@media (max-width:560px){
+  .frc-rs-seg{display:grid;grid-template-columns:1fr 1fr;width:100%}
 }

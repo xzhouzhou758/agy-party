@@ -100,23 +100,32 @@ function logCard(){
 const chips=(vals,cur,key,dis)=>`<div class="gchips">${vals.map((v,i)=>`<button type="button" class="gchip k${i}" data-fun="${key}:${v}" aria-pressed="${cur===v}" ${dis?'disabled':''}>${v}</button>`).join('')}</div>`;
 
 /* —— 赛狗 —— */
-const P={ruleset:lsGet('agy-fun-ruleset','classic')==='item'?'item':'classic',size:+lsGet('agy-fun-size','4')||4,mode:lsGet('agy-fun-mode','full'),fee:+lsGet('agy-fun-fee','5')||5};
+const VALID_RS=['classic','item','royale','bomb'];
+const initRs=lsGet('agy-fun-ruleset','classic');
+const P={ruleset:VALID_RS.includes(initRs)?initRs:'classic',size:+lsGet('agy-fun-size','4')||4,mode:lsGet('agy-fun-mode','full'),fee:+lsGet('agy-fun-fee','5')||5};
 let room=null, RV=null, animId=null, replayId=null, liveT=0;
 const raceAt=new Map(), podSeen=new Set(), winConfettiSeen=new Set();
 const dogE=d=>D.cfg.DOGS[d]?.[0]||'🐶', dogN=d=>D.cfg.DOGS[d]?.[1]||'';
 const traits=()=>D?.cfg?.PET_TRAITS||[];
 const traitOf=id=>traits().find(t=>t.id===id)||null;
+const weathers=()=>D?.cfg?.RACE_WEATHERS||[];
+const weatherOf=id=>weathers().find(w=>w.id===id)||null;
 const seatE=s=>s?.petEmoji||dogE(s?.dog??0);
 const seatN=s=>s?.petName||dogN(s?.dog??0);
 const seatAv=s=>s?.petAvatarUrl||'';
 const avHtml=(url,em,cls='')=>url?`<img class="fp-av ${cls}" src="${esc(url)}" alt="" loading="lazy">`:`<span class="fp-em ${cls}">${esc(em)}</span>`;
 const modeName=m=>m==='full'?'人齐发车':'全员准备';
-const rulesetName=r=>r==='item'?'🎁 道具赛':'🐕 经典赛';
+const RS_MAP={classic:['🐕','经典赛',''],item:['🎁','道具赛','item-mode'],royale:['☠️','大逃杀','royale-mode'],bomb:['💣','炸弹传花','bomb-mode']};
+const rulesetBadge=r=>{const m=RS_MAP[r];return m&&r!=='classic'?`<span class="chip ${m[2]}">${m[0]} ${m[1]}</span>`:'';};
+const weatherBadge=w=>{const x=weatherOf(w);return x?`<span class="chip weather-chip w-${x.id}">${x.emoji} ${esc(x.name)}</span>`:'';};
 const medal=k=>['🥇','🥈','🥉'][k]||`#${k+1}`;
 const fee=(n)=>`<span class="frc-fee">🎟️ ${n}🦴</span>`;
 const cleanTitle=s=>String(s||'').replace(/[！!]+$/,'');
 const isOutEv=e=>!!(e&&(e.out||e.kind==='ko'||e.kind==='sweep'||e.kind==='vanish'));
-function prizeChips(n,pot){const p=D.cfg.PRIZES[n]||[100];return `<span class="fprz">${p.map((x,k)=>`<span>${medal(k)} ${pot!=null?`${Math.floor(pot*x/100)+(k?0:pot-p.reduce((a,y)=>a+Math.floor(pot*y/100),0))}🦴`:x+'%'}</span>`).join('')}</span>`;}
+function prizeChips(n,pot,rs='classic'){
+  if(rs==='royale')return `<span class="fprz"><span class="royale-p">☠️ 吃鸡独吞 ${pot!=null?`${pot}🦴`:'100%'}</span></span>`;
+  const p=D.cfg.PRIZES[n]||[100];return `<span class="fprz">${p.map((x,k)=>`<span>${medal(k)} ${pot!=null?`${Math.floor(pot*x/100)+(k?0:pot-p.reduce((a,y)=>a+Math.floor(pot*y/100),0))}🦴`:x+'%'}</span>`).join('')}</span>`;
+}
 
 /* —— 我的赛宠（每人免费最多 3 只） —— */
 function petStrip(){
@@ -305,13 +314,14 @@ function openPetModal(pet=null){
 }
 function createCard(){
   const C=D.cfg,inRace=!!D.myRace;
+  const rsOpts=[['classic','🐕 经典赛'],['item','🎁 道具赛'],['royale','☠️ 大逃杀'],['bomb','💣 炸弹传花']];
   return `<section class="card glass frc-new">
     <div class="frc-new-g">
-      <div class="seg" role="radiogroup" aria-label="玩法">${[['classic','🐕 经典赛'],['item','🎁 道具赛']].map(([v,l])=>`<label><input type="radio" name="funRuleset" value="${v}" ${P.ruleset===v?'checked':''}><span>${l}</span></label>`).join('')}</div>
+      <div class="seg frc-rs-seg" role="radiogroup" aria-label="玩法">${rsOpts.map(([v,l])=>`<label><input type="radio" name="funRuleset" value="${v}" ${P.ruleset===v?'checked':''}><span>${l}</span></label>`).join('')}</div>
       <div class="seg" role="radiogroup" aria-label="人数">${[2,3,4,5].map(n=>`<label><input type="radio" name="funSize" value="${n}" ${P.size===n?'checked':''}><span>${n} 人</span></label>`).join('')}</div>
       <div class="seg" role="radiogroup" aria-label="发车方式">${[['full','人齐发车'],['ready','全员准备']].map(([v,l])=>`<label><input type="radio" name="funMode" value="${v}" ${P.mode===v?'checked':''}><span>${l}</span></label>`).join('')}</div>
     </div>
-    <div class="frc-new-b">${chips(C.FEES,P.fee,'fee')}${prizeChips(P.size)}
+    <div class="frc-new-b">${chips(C.FEES,P.fee,'fee')}${prizeChips(P.size,null,P.ruleset)}
       <button class="btn primary frc-go" data-fun="create" ${inRace?'disabled':''}>${ic('plus')}开一场 · ${P.fee}🦴</button></div>
   </section>`;
 }
@@ -320,19 +330,20 @@ function lobbyRoom(r){
   const slots=[...r.seats.map(s=>`<span class="frs ${s.me?'mine':''}"><span class="frs-e">${avHtml(seatAv(s),seatE(s),'xs')}</span><b>${esc(s.name)}</b></span>`),
     ...(r.phase==='wait'?[...Array(Math.max(0,r.size-r.seats.length))].map(()=>`<span class="frs empty"><span class="frs-e">＋</span></span>`):[])].join('');
   const evs=r.events||[];
-  const evChip=r.phase==='done'&&evs.length?(r.voided?'<span class="frc-evtag void">🚨 作废</span>':r.swept?'<span class="frc-evtag sweep">🔥 清场</span>':r.ruleset==='item'?`<span class="frc-evtag item">🎁 ${evs.length}波道具</span>`:`<span class="frc-evtag">⚡ ${evs.length}波反转</span>`):'';
-  const rTag=r.ruleset==='item'?'<span class="chip item-mode">🎁 道具赛</span>':'';
+  const evChip=r.phase==='done'&&evs.length?(r.voided?'<span class="frc-evtag void">🚨 作废</span>':r.ruleset==='royale'?'<span class="frc-evtag sweep">☠️ 吃鸡</span>':r.swept?'<span class="frc-evtag sweep">🔥 清场</span>':r.ruleset==='item'?`<span class="frc-evtag item">🎁 ${evs.length}波神装</span>`:r.ruleset==='bomb'?`<span class="frc-evtag bomb">💣 ${evs.length}波甩锅</span>`:`<span class="frc-evtag">⚡ ${evs.length}波反转</span>`):'';
+  const rTag=rulesetBadge(r.ruleset);
+  const wTag=r.phase!=='wait'?weatherBadge(r.weather):'';
   let st,btn;
   if(r.phase==='wait'){st=`<span class="frc-n">${r.seats.length}<small>/${r.size}</small></span>`;
     btn=!r.mine&&!full&&!inRace?`<button class="btn sm primary" data-fun="join:${r.id}">加入 · ${r.fee}🦴</button>`:`<button class="btn sm" data-fun="open:${r.id}">${r.mine?'进入':'看看'}</button>`;}
   else{const w=!r.voided&&r.order?.length?r.seats.find(s=>s.dog===r.order[0]):null;
-    st=r.phase==='run'?`<span class="frc-live">比赛中</span>`:r.voided?`<span class="frc-void">🚨 比赛作废</span>`:`<span class="frc-win ${r.swept?'swept':''}">🏆 ${w?`${avHtml(seatAv(w),seatE(w),'xs')} ${esc(w.name)}`:''}</span>`;
+    st=r.phase==='run'?`<span class="frc-live">比赛中</span>`:r.voided?`<span class="frc-void">🚨 比赛作废</span>`:`<span class="frc-win ${r.swept||r.ruleset==='royale'?'swept':''}">🏆 ${w?`${avHtml(seatAv(w),seatE(w),'xs')} ${esc(w.name)}`:''}</span>`;
     btn=`<button class="btn sm" data-fun="open:${r.id}">${r.phase==='run'?'观看':'回放'}</button>`;}
   return `<div class="frc ${r.phase}">
     <div class="frc-h"><span class="avatar sm">${esc((host?.name||r.creator||'?')[0])}</span><b class="frc-host">${esc(r.creator)}</b>${st}</div>
-    <div class="frc-tags">${rTag}<span class="chip">${modeName(r.mode)}</span>${fee(r.fee)}<span class="frc-pot">奖池 <b>${r.pot}</b>🦴</span>${evChip}</div>
+    <div class="frc-tags">${rTag}${wTag}<span class="chip">${modeName(r.mode)}</span>${fee(r.fee)}<span class="frc-pot">奖池 <b>${r.pot}</b>🦴</span>${evChip}</div>
     <div class="frc-seats">${slots}</div>
-    <div class="frc-f">${prizeChips(Math.max(2,r.seats.length))}${btn}</div>
+    <div class="frc-f">${prizeChips(Math.max(2,r.seats.length),null,r.ruleset)}${btn}</div>
   </div>`;
 }
 function lobbyCard(){
@@ -347,10 +358,17 @@ function track(v,replaying=false){
   const evs=v.events||[], voidEv=done&&v.voided?evs.find(e=>e.kind==='void'):null;
   const sweepEv=done&&v.swept?evs.find(e=>e.kind==='sweep'):null;
   const boxes=v.ruleset==='item'&&Array.isArray(v.boxes)?v.boxes:[];
+  const traps=Array.isArray(v.traps)?v.traps:[];
+  const gates=v.ruleset==='royale'&&Array.isArray(v.gates)?v.gates:[];
+  const hasLava=v.ruleset==='royale'&&Array.isArray(v.lava)&&v.lava.length>1;
+  const wCls=v.weather?`w-${v.weather}`:'w-sunny';
   const marks=[0.25,0.5,0.75].map(p=>`<i class="ft-mk" style="left:calc(var(--gate) + 20px + (100% - var(--gate) - 56px) * ${p})"><span>${Math.round(p*100)}%</span></i>`).join('');
-  return `<div class="ft ${v.ruleset==='item'?'item-track':''} ${done&&v.swept?'frenzy-track':''} ${done&&v.voided?'void-track':''}" id="fun-track">
+  const killGates=gates.map((g,gi)=>`<i class="ft-killgate ${done&&g.at>0?'done':''}" id="fun-kg-${gi}" style="left:calc(var(--gate) + 20px + (100% - var(--gate) - 56px) * ${g.p.toFixed(4)})"><span>☠️</span></i>`).join('');
+  const lavaEl=hasLava?`<div class="ft-lava" id="fun-lava" style="width:0px"></div>`:'';
+  return `<div class="ft ${wCls} ${v.ruleset==='item'?'item-track':''} ${v.ruleset==='royale'?'royale-track':''} ${v.ruleset==='bomb'?'bomb-track':''} ${done&&v.swept?'frenzy-track':''} ${done&&v.voided?'void-track':''}" id="fun-track">
     <div class="ft-rail"></div>
-    <div class="ft-marks" aria-hidden="true">${marks}</div>
+    <div class="ft-marks" aria-hidden="true">${marks}${killGates}</div>
+    ${lavaEl}
     ${L.map((s,i)=>{
       const out=done?s.out:null;
       const stopped=!!(out||voidEv);
@@ -361,12 +379,14 @@ function track(v,replaying=false){
       const av=seatAv(s);
       const emHtml=out?(out.fx==='drop'&&out.icon?out.icon:'💨'):(av?`<img class="ft-av" src="${esc(av)}" alt="">`:seatE(s));
       const tagTxt=out?`已消失·${out.badge}`:(voidEv?(voidEv.badge||'作废'):'');
+      const trDef=traitOf(s.petTrait);
       const laneBoxes=out?'':boxes.filter(b=>b.dog===s.dog).map((b,bi)=>{
         const opened=done&&b.at>0;
-        return `<span class="ft-box ${opened?'hit gone':''}" id="fun-box-${s.dog}-${bi}" style="left:calc(var(--gate) + 18px + (100% - var(--gate) - 56px) * ${b.p.toFixed(4)})">${opened?esc(b.item||'✨'):'❓'}</span>`;
+        return `<span class="ft-box ${b.golden?'gold':''} ${opened?'hit gone':''}" id="fun-box-${s.dog}-${bi}" style="left:calc(var(--gate) + 18px + (100% - var(--gate) - 56px) * ${b.p.toFixed(4)})">${opened?esc(b.item||'✨'):(b.golden?'💎':'❓')}</span>`;
       }).join('');
-      return `<div class="ft-lane"><div class="ft-gate b${s.dog}"><span class="ft-no">${i+1}</span><div class="ft-gn"><b>${esc(s.name)}</b>${s.petName?`<small>${esc(s.petName)}</small>`:''}</div></div>
-      ${laneBoxes}
+      const laneTraps=done?'':traps.filter(tr=>tr.dog===s.dog).map(tr=>`<span class="ft-trap ${tr.kind}" id="fun-trap-${tr.id}" style="left:calc(var(--gate) + 18px + (100% - var(--gate) - 56px) * ${tr.p.toFixed(4)})" hidden>${tr.kind==='icemine'?'❄️':'🍌'}</span>`).join('');
+      return `<div class="ft-lane"><div class="ft-gate b${s.dog}"><span class="ft-no">${i+1}</span><div class="ft-gn"><b>${esc(s.name)}</b>${s.petName?`<small>${esc(s.petName)}${trDef?`·${esc(trDef.ability.slice(0,2))}`:''}</small>`:''}</div></div>
+      ${laneBoxes}${laneTraps}
       <span class="ft-dog ${s.me?'mine':''} ${done&&!stopped?'fin':''} ${out?'ko vanished':''} ${frenzy?'frenzy':''}" id="fun-dog${s.dog}"${sty}><span class="ft-e ${!out&&av?'custom':''}" id="fun-e${s.dog}">${emHtml}</span><span class="ft-tag ${tagTxt?'show':''} ${out?'ko':voidEv?'void':''}" id="fun-tag${s.dog}">${esc(tagTxt)}</span><span class="ft-pl ${done&&!stopped&&s.place?'on k'+(s.place-1):''}" id="fun-pl${s.dog}">${done&&!stopped&&s.place?s.place:''}</span></span></div>`;
     }).join('')||`<div class="ft-lane"></div>`}
     <div class="ft-fin"></div><div class="ft-rail b"></div>
@@ -375,13 +395,19 @@ function track(v,replaying=false){
 }
 function eventCls(e){
   if(!e)return '';
+  if(e.kind==='trait'||e.trait)return 'trait';
+  if(e.kind==='weather')return 'weather';
+  if(e.kind==='royale'||e.kind==='bomb')return e.out?'ko':'bomb';
   if(e.kind==='item'){
     if(e.out)return 'ko';
+    if(e.fx==='mirror')return 'mirror';
+    if(e.fx==='star')return 'star';
     if(e.shielded||e.fx==='shield')return 'shield';
-    if(e.fx==='swap'||e.fx==='shuffle')return 'swap';
+    if(e.fx==='swap'||e.fx==='shuffle'||e.fx==='ufo'||e.fx==='chain')return 'swap';
+    if(e.fx==='rewind'||e.fx==='equalize')return 'weather';
     if(e.fx==='reverse')return 'reverse';
-    if(e.fx==='boost'||e.fx==='magnet')return 'boost';
-    if(e.fx==='bomb')return 'bomb';
+    if(e.fx==='boost'||e.fx==='magnet'||e.fx==='vampire'||e.fx==='ghost')return 'boost';
+    if(e.fx==='bomb'||e.fx==='hotpotato'||e.fx==='tornado')return 'bomb';
     if(e.fx==='freeze')return 'freeze';
     return 'stumble';
   }
@@ -396,10 +422,14 @@ function raceHighlights(v){
   const st=v.stats;
   if(!st)return '';
   const chips=[];
+  const w=weatherOf(v.weather||st.weather);
+  if(w)chips.push(`<span class="fhl">${w.emoji} ${esc(w.name)}</span>`);
   if(st.durationMs>0)chips.push(`<span class="fhl">⏱️ ${(st.durationMs/1000).toFixed(1)}s</span>`);
   if(st.leadChanges>=2)chips.push(`<span class="fhl">🔄 领跑易主 ${st.leadChanges} 次</span>`);
-  if(st.eventCount>0)chips.push(`<span class="fhl">${v.ruleset==='item'?`🎁 ${st.eventCount} 波道具`:`⚡ ${st.eventCount} 波反转`}</span>`);
-  if(!v.voided&&st.closeGapMs!=null&&st.closeGapMs<400)chips.push(`<span class="fhl hot">📸 ${(st.closeGapMs/1000).toFixed(2)}s 压线绝杀</span>`);
+  if(st.traitCount>0)chips.push(`<span class="fhl trait">✨ 特性觉醒 ${st.traitCount} 次</span>`);
+  if(st.eventCount>0)chips.push(`<span class="fhl">${v.ruleset==='item'?`🎁 ${st.eventCount} 波神装`:v.ruleset==='bomb'?`💣 ${st.eventCount} 波传花`:`⚡ ${st.eventCount} 波反转`}</span>`);
+  if(!v.voided&&st.closeGapMs!=null&&st.closeGapMs<480)chips.push(`<span class="fhl hot">📸 ${(st.closeGapMs/1000).toFixed(2)}s 压线绝杀</span>`);
+  else if(!v.voided&&v.ruleset==='royale')chips.push(`<span class="fhl hot">☠️ 大逃杀吃鸡独吞</span>`);
   else if(!v.voided&&!v.swept&&st.comeback)chips.push(`<span class="fhl hot">🔥 绝地大逆转</span>`);
   return chips.length?`<div class="fhl-bar">${chips.join('')}</div>`:'';
 }
@@ -442,17 +472,18 @@ function roomCard(){
   const replaying=v.phase==='done'&&replayId===v.id;
   if(v.phase==='run'&&animId!==v.id&&animId!==-v.id)setTimeout(()=>{if(RV===v&&animId!==v.id&&$('#fun-track'))animate(v);},0);
   if(replaying&&animId!==v.id)setTimeout(()=>{if(RV===v&&replayId===v.id&&animId!==v.id&&$('#fun-track'))animate(v,Date.now()+700);},0);
-  const rChip=v.ruleset==='item'?'<span class="chip item-mode">🎁 道具赛</span>':'';
+  const rChip=rulesetBadge(v.ruleset);
+  const wChip=v.phase!=='wait'?weatherBadge(v.weather):'';
   const head=`<div class="frm-h">${me&&v.phase==='wait'?'':`<button class="btn sm ghost" data-fun="lobby">${ic('chev')}大厅</button>`}
     <b class="frm-t">${esc(v.creator)} 的比赛</b>
-    ${rChip}<span class="chip">${modeName(v.mode)}</span>${fee(v.fee)}<span class="frc-pot">奖池 <b>${v.pot}</b>🦴</span></div>`;
+    ${rChip}${wChip}<span class="chip">${modeName(v.mode)}</span>${fee(v.fee)}<span class="frc-pot">奖池 <b>${v.pot}</b>🦴</span></div>`;
   let body='';
   if(v.phase==='wait'){
     const rd=v.mode==='ready';
     body=`${dogPicker(v)}
-    <div class="frm-seats">${v.seats.map(s=>{const tr=traitOf(s.petTrait);return `<div class="frm-s ${s.me?'mine':''}"><span class="frm-se">${avHtml(seatAv(s),seatE(s),'sm')}</span><div class="frm-sn"><b>${esc(s.name)}</b>${s.petName?`<small>${esc(s.petName)}${tr?` · ${tr.emoji}${esc(tr.name)}`:''}</small>`:''}</div>${s.host?'<span class="frm-host">房主</span>':''}${rd?`<span class="frm-rd ${s.ready?'on':''}">${s.ready?'已准备':'未准备'}</span>`:''}</div>`;}).join('')}
+    <div class="frm-seats">${v.seats.map(s=>{const tr=traitOf(s.petTrait);return `<div class="frm-s ${s.me?'mine':''}"><span class="frm-se">${avHtml(seatAv(s),seatE(s),'sm')}</span><div class="frm-sn"><b>${esc(s.name)}</b>${s.petName?`<small>${esc(s.petName)}${tr?` · ${tr.emoji}${esc(tr.ability)}`:''}</small>`:''}</div>${s.host?'<span class="frm-host">房主</span>':''}${rd?`<span class="frm-rd ${s.ready?'on':''}">${s.ready?'已准备':'未准备'}</span>`:''}</div>`;}).join('')}
       ${[...Array(Math.max(0,v.size-v.seats.length))].map(()=>`<div class="frm-s empty"><span class="frm-se">＋</span></div>`).join('')}</div>`;
-    body+=`<div class="frm-f"><span class="frc-n">${v.seats.length}<small>/${v.size}</small></span>${prizeChips(Math.max(2,v.seats.length),v.pot)}
+    body+=`<div class="frm-f"><span class="frc-n">${v.seats.length}<small>/${v.size}</small></span>${prizeChips(Math.max(2,v.seats.length),v.pot,v.ruleset)}
       ${me&&rd?`<button class="btn ${me.ready?'':'primary'}" data-fun="ready:${v.id}">${me.ready?'取消准备':'准备'}</button>`:''}
       ${me?`<button class="btn ghost" data-fun="leave:${v.id}">退出</button>`:!full&&!inRace?`<button class="btn primary" data-fun="join:${v.id}">加入 · ${v.fee}🦴</button>`:''}</div>`;
   }else if(v.phase==='run'||replaying){
@@ -518,7 +549,17 @@ function hasShieldNow(active,dog,t){
   for(const e of active){
     if(e.actor===dog&&e.fx==='shield'){
       if(e.shielded)until=0;
-      else until=Math.max(until,e.at+6500);
+      else until=Math.max(until,e.at+6800);
+    }
+  }
+  return t<until;
+}
+function hasMirrorNow(active,dog,t){
+  let until=0;
+  for(const e of active){
+    if(e.actor===dog&&e.fx==='mirror'){
+      if(e.shielded)until=0;
+      else until=Math.max(until,e.at+7200);
     }
   }
   return t<until;
@@ -528,6 +569,10 @@ function animate(v,customStart=null){
   animId=v.id;busy=true;
   const dogs=Object.keys(v.plan).map(Number);
   const evs=(v.events||[]).slice().sort((a,b)=>a.at-b.at);
+  const traps=Array.isArray(v.traps)?v.traps:[];
+  const gates=v.ruleset==='royale'&&Array.isArray(v.gates)?v.gates:[];
+  const lavaTr=v.ruleset==='royale'&&Array.isArray(v.lava)?v.lava:[];
+  const bombLog=Array.isArray(v.bombLog)?v.bombLog:[];
   const boxesByDog=new Map();
   if(v.ruleset==='item'&&Array.isArray(v.boxes)){
     for(const b of v.boxes){
@@ -558,7 +603,35 @@ function animate(v,customStart=null){
         });
       }
     }
-    // 触发到达时刻的意外/道具快讯、历史战报流与赛道氛围
+    // 赛道实体陷阱显隐
+    if(traps.length&&t>0){
+      for(const tp of traps){
+        const el=$(`#fun-trap-${tp.id}`);
+        if(!el)continue;
+        const vis=t>=tp.at&&(!tp.hitAt||t<tp.hitAt);
+        if(el.hidden===vis)el.hidden=!vis;
+      }
+    }
+    // 大逃杀死神红线预警与落刀
+    let royaleWarn=false;
+    if(gates.length&&t>0){
+      gates.forEach((g,gi)=>{
+        const el=$(`#fun-kg-${gi}`);
+        const doneG=g.at>0&&t>=g.at;
+        const warn=!doneG&&g.warnAt>0&&t>=g.warnAt;
+        if(warn)royaleWarn=true;
+        if(el){el.classList.toggle('warn',warn);el.classList.toggle('done',doneG);}
+      });
+    }
+    // 2 人大逃杀滚烫岩浆激光墙
+    if(lavaTr.length>1&&t>0){
+      const lavaEl=$('#fun-lava');
+      if(lavaEl){
+        const lp=lerpPos(null,t,lavaTr);
+        lavaEl.style.width=lp>0.01?`${Math.max(0,lp*W).toFixed(1)}px`:'0px';
+      }
+    }
+    // 触发到达时刻的意外/道具/特性快讯、历史战报流与赛道氛围
     for(let i=0;i<evs.length;i++){
       const ev=evs[i];
       if(t>=ev.at&&!fired.has(i)){
@@ -578,7 +651,7 @@ function animate(v,customStart=null){
           fd.hidden=false;
           fd.innerHTML=prev.map(p=>`<div class="ft-feed-i ${eventCls(p)}"><span class="fev-t">${(p.at/1000).toFixed(1)}s</span><b>${esc(p.title)}</b><span>${esc(p.text)}</span></div>`).join('');
         }
-        if(ev.kind==='sweep'||ev.kind==='ko'||ev.kind==='void'||ev.fx==='bomb'||ev.fx==='shuffle'||ev.fx==='drop'||ev.out){
+        if(ev.kind==='sweep'||ev.kind==='ko'||ev.kind==='void'||ev.fx==='bomb'||ev.fx==='shuffle'||ev.fx==='drop'||ev.fx==='rewind'||ev.fx==='ufo'||ev.fx==='tornado'||ev.out){
           tr.classList.remove('shake');void tr.offsetWidth;tr.classList.add('shake');
           if(ev.kind==='sweep')tr.classList.add('frenzy-track');
           if(ev.kind==='void')tr.classList.add('void-track');
@@ -587,6 +660,7 @@ function animate(v,customStart=null){
     }
     const active=evs.filter(e=>t>=e.at);
     const voidEv=active.find(e=>e.kind==='void');
+    const activeBomb=bombLog.find(b=>t>=b.from&&t<b.to)||null;
     const pos=dogs.map(d=>{
       const koEv=active.find(e=>isOutEv(e)&&e.targets.includes(d));
       const effT=voidEv?Math.min(t,voidEv.at):koEv?Math.min(t,koEv.at):t;
@@ -599,11 +673,13 @@ function animate(v,customStart=null){
     const alivePos=pos.filter(x=>!x.koEv).sort((a,b)=>b.p-a.p);
     const leadP=alivePos[0]?.p||0;
     const closeBattle=alivePos.length>=2&&leadP>=0.72&&(alivePos[0].p-alivePos[1].p)<0.08;
+    const lastAliveDog=alivePos.length>=2?alivePos[alivePos.length-1].d:-1;
     tr.classList.toggle('sprint-track',!voidEv&&t>0&&leadP>=0.76&&leadP<1);
     const stEl=$('#fun-stage');
     if(stEl){
-      const stTxt=voidEv?'🚨 比赛中止':t<0?'🚦 准备发车':leadP<0.28?'🏃 起步抢位':leadP<0.74?(v.ruleset==='item'?'🎁 道具乱斗':'🔥 中盘混战'):closeBattle?'📸 贴身肉搏！':'⚡ 终极冲刺！';
-      if(stTxt!==lastStage){lastStage=stTxt;stEl.textContent=stTxt;stEl.classList.toggle('hot',leadP>=0.74&&!voidEv);}
+      const midLbl=v.ruleset==='item'?'🎁 24神装乱斗':v.ruleset==='royale'?'☠️ 死神大逃杀':v.ruleset==='bomb'?'💣 炸弹甩锅':'🔥 中盘群戏';
+      const stTxt=voidEv?'🚨 比赛中止':t<0?'🚦 准备发车':royaleWarn?'⚠️ 死神线警报！':leadP<0.28?'🏃 起步抢位':leadP<0.74?midLbl:closeBattle?'📸 贴身肉搏！':'⚡ 终极冲刺！';
+      if(stTxt!==lastStage){lastStage=stTxt;stEl.textContent=stTxt;stEl.classList.toggle('hot',(leadP>=0.74||royaleWarn)&&!voidEv);}
     }
 
     for(const x of pos){
@@ -615,16 +691,23 @@ function animate(v,customStart=null){
       const koAge=x.koEv?t-x.koEv.at:0;
       const vanished=!!(x.koEv&&koAge>=680);
       const frenzyEv=active.find(e=>e.kind==='sweep'&&e.actor===x.d);
+      const traitEv=[...active].reverse().find(e=>(e.kind==='trait'||e.trait)&&e.actor===x.d&&t-e.at<2400);
       const recent=[...active].reverse().find(e=>t-e.at<2400&&(e.actor===x.d||e.targets.includes(x.d)));
-      const boostOn=!!active.find(e=>(e.kind==='boost'||e.fx==='boost'||e.fx==='magnet')&&e.actor===x.d&&t-e.at<2200);
-      const magnetOn=!!active.find(e=>e.fx==='magnet'&&e.actor===x.d&&t-e.at<2000);
-      const freezeOn=!!active.find(e=>e.fx==='freeze'&&e.targets.includes(x.d)&&t-e.at<2100);
-      const bombOn=!!active.find(e=>e.fx==='bomb'&&e.targets.includes(x.d)&&t-e.at<1900);
-      const shrunkOn=!!active.find(e=>e.fx==='bolt'&&e.targets.includes(x.d)&&t-e.at<2400);
-      const swapOn=!!active.find(e=>(e.fx==='swap'||e.fx==='shuffle')&&(e.actor===x.d||e.targets.includes(x.d))&&t-e.at<1400);
+      const starOn=!!active.find(e=>e.fx==='star'&&e.actor===x.d&&t-e.at<2700);
+      const ghostOn=!!active.find(e=>e.fx==='ghost'&&e.actor===x.d&&t-e.at<3000);
+      const boostOn=!!active.find(e=>(e.kind==='boost'||e.fx==='boost'||e.fx==='magnet'||e.fx==='vampire'||e.fx==='chain')&&e.actor===x.d&&t-e.at<2200);
+      const magnetOn=!!active.find(e=>(e.fx==='magnet'||e.fx==='chain')&&e.actor===x.d&&t-e.at<2200);
+      const freezeOn=!!active.find(e=>e.fx==='freeze'&&e.targets.includes(x.d)&&t-e.at<2000);
+      const bombOn=!!active.find(e=>(e.fx==='bomb'||e.fx==='tornado'||e.fx==='ufo')&&e.targets.includes(x.d)&&t-e.at<1850);
+      const shrunkOn=!!active.find(e=>e.fx==='bolt'&&e.targets.includes(x.d)&&t-e.at<2300);
+      const swapOn=!!active.find(e=>(e.fx==='swap'||e.fx==='shuffle'||e.fx==='rewind'||e.fx==='equalize')&&(e.actor===x.d||e.targets.includes(x.d))&&t-e.at<1400);
+      const mirrorBlock=!!active.find(e=>e.fx==='mirror'&&e.shielded&&e.actor===x.d&&t-e.at<1600);
+      const mirrorOn=hasMirrorNow(active,x.d,x.effT);
       const shieldBlock=!!active.find(e=>e.fx==='shield'&&e.shielded&&e.actor===x.d&&t-e.at<1600);
       const shieldOn=hasShieldNow(active,x.d,x.effT);
-      const stumbOn=!!active.find(e=>((e.kind==='stumble'&&e.actor===x.d)||((e.kind==='clash'||e.fx==='stumble')&&e.targets.includes(x.d)))&&t-e.at<1850);
+      const stumbOn=!!active.find(e=>((e.kind==='stumble'&&e.actor===x.d)||((e.kind==='clash'||e.fx==='stumble')&&e.targets.includes(x.d)))&&t-e.at<1750);
+      const hasBomb=!!(activeBomb&&activeBomb.holder===x.d&&!x.koEv&&!voidEv);
+      const inDanger=royaleWarn&&x.d===lastAliveDog&&!x.koEv&&!voidEv;
 
       el.classList.toggle('run',running);
       el.classList.toggle('ko',!!x.koEv);
@@ -634,15 +717,21 @@ function animate(v,customStart=null){
       el.classList.toggle('ko-flee',!!x.koEv&&x.koEv.fx==='flee');
       el.classList.toggle('ko-eaten',!!x.koEv&&(!x.koEv.fx||x.koEv.fx==='eaten'));
       el.classList.toggle('frenzy',!!frenzyEv&&!x.koEv);
+      el.classList.toggle('trait-on',!!traitEv&&!x.koEv&&!voidEv);
+      el.classList.toggle('star-on',starOn&&!x.koEv&&!voidEv);
+      el.classList.toggle('ghost-on',ghostOn&&!x.koEv&&!voidEv);
+      el.classList.toggle('has-bomb',hasBomb);
+      el.classList.toggle('royale-danger',inDanger);
       el.classList.toggle('reverse',reversing);
-      el.classList.toggle('boost',boostOn&&!frenzyEv&&!x.koEv&&!voidEv);
+      el.classList.toggle('boost',boostOn&&!frenzyEv&&!starOn&&!x.koEv&&!voidEv);
       el.classList.toggle('magnet',magnetOn&&!x.koEv&&!voidEv);
       el.classList.toggle('frozen',freezeOn&&!x.koEv&&!voidEv);
       el.classList.toggle('bombed',bombOn&&!x.koEv&&!voidEv);
       el.classList.toggle('shrunk',shrunkOn&&!x.koEv&&!voidEv);
       el.classList.toggle('swapped',swapOn&&!x.koEv&&!voidEv);
-      el.classList.toggle('shielded',shieldOn&&!x.koEv&&!voidEv);
-      el.classList.toggle('shield-hit',shieldBlock&&!x.koEv&&!voidEv);
+      el.classList.toggle('mirrored',(mirrorOn||mirrorBlock)&&!x.koEv&&!voidEv);
+      el.classList.toggle('shielded',shieldOn&&!mirrorOn&&!x.koEv&&!voidEv);
+      el.classList.toggle('shield-hit',(shieldBlock||mirrorBlock)&&!x.koEv&&!voidEv);
       el.classList.toggle('stumble',stumbOn&&!freezeOn&&!bombOn&&!x.koEv&&!voidEv);
 
       if(eEl){
@@ -661,15 +750,22 @@ function animate(v,customStart=null){
         let txt='', cls='ft-tag';
         if(x.koEv){txt=vanished?`已消失·${x.koEv.badge||'淘汰'}`:(x.koEv.badge||'出局');cls+=' show ko';}
         else if(voidEv){txt=voidEv.badge||'作废';cls+=' show void';}
+        else if(hasBomb){const rem=Math.max(0.1,(activeBomb.explodeAt-t)/1000).toFixed(1);txt=`💣 ${rem}s!`;cls+=' show hotbomb';}
+        else if(inDanger){txt='⚠️ 危险！';cls+=' show ko';}
+        else if(traitEv){const td=traitOf(traitEv.trait);txt=`${td?.emoji||'✨'} 特性·${td?.ability||traitEv.badge||'觉醒'}`;cls+=' show trait';}
         else if(frenzyEv){txt=cleanTitle(frenzyEv.title);cls+=' show frenzy';}
+        else if(starOn){txt='🌈 无敌星';cls+=' show star';}
+        else if(ghostOn){txt='👻 幽灵';cls+=' show swap';}
+        else if(mirrorBlock){txt='🪞 弹反！';cls+=' show mirror';}
         else if(shieldBlock){txt='🛡️ 挡下！';cls+=' show shield';}
         else if(freezeOn){txt='🧊 冰冻';cls+=' show freeze';}
         else if(bombOn){txt='💥 挨炸';cls+=' show bomb';}
         else if(reversing){txt='↩️ 倒跑';cls+=' show reverse';}
-        else if(swapOn){txt=recent?.fx==='shuffle'?'🎲 洗牌':'🌀 换位';cls+=' show swap';}
+        else if(swapOn){txt=recent?.fx==='rewind'?'⏱️ 倒流':recent?.fx==='equalize'?'⚖️ 拉齐':recent?.fx==='shuffle'?'🎲 洗牌':'🌀 换位';cls+=' show swap';}
         else if(shrunkOn){txt='⚡ 缩小';cls+=' show stumble';}
         else if(boostOn){txt=(recent?.item||'')+' 加速';cls+=' show boost';}
         else if(stumbOn){txt='💫 打滑';cls+=' show stumble';}
+        else if(mirrorOn){txt='🪞 魔镜';cls+=' show mirror';}
         else if(shieldOn){txt='🛡️ 护盾';cls+=' show shield';}
         if(tagEl.textContent!==txt)tagEl.textContent=txt;
         if(tagEl.className!==cls)tagEl.className=cls;
@@ -938,7 +1034,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.name==='ledgerTab'){ledgerTab=t.value;paint();document.querySelector('input[name=ledgerTab]:checked')?.focus({preventScroll:true});return;}
-  if(t.name==='funRuleset'){P.ruleset=t.value==='item'?'item':'classic';lsSet('agy-fun-ruleset',P.ruleset);return;}
+  if(t.name==='funRuleset'){P.ruleset=VALID_RS.includes(t.value)?t.value:'classic';lsSet('agy-fun-ruleset',P.ruleset);paint();return;}
   if(t.name==='funSize'){P.size=+t.value;lsSet('agy-fun-size',t.value);paint();return;}
   if(t.name==='funMode'){P.mode=t.value;lsSet('agy-fun-mode',t.value);return;}
   if(t.name!=='funTab')return;

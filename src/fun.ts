@@ -570,25 +570,62 @@ export function prizeSplitForSurvivors(pot: number, totalPlayers: number, aliveC
   return a;
 }
 
-/* —— 赛狗随机意外事件库 & 道具赛物理仿真（10 只动物公平零偏向） —— */
-export type RaceRuleset = 'classic' | 'item';
+/* —— 赛狗全模式物理仿真、6 大随机天气、24 大道具与私宠特性觉醒引擎（全角色/全性格数学期望严格均等） —— */
+export type RaceRuleset = 'classic' | 'item' | 'royale' | 'bomb';
+export const RACE_RULESETS: readonly { id: RaceRuleset; name: string; emoji: string; desc: string }[] = [
+  { id: 'classic', name: '经典赛', emoji: '🐕', desc: '随机赛场天气 · 群戏连环反转 · 私宠特性觉醒' },
+  { id: 'item', name: '道具赛', emoji: '🎁', desc: '24 种疯狂神装 · 黄金盲盒 · 实体陷阱连环反杀' },
+  { id: 'royale', name: '大逃杀', emoji: '☠️', desc: '血红死神线末位处决 · 唯一吃鸡独吞 100% 奖池' },
+  { id: 'bomb', name: '炸弹传花', emoji: '💣', desc: '定时死神炸弹读秒甩锅 · 擦肩传染极限爆破' },
+] as const;
+export function isRaceRuleset(v: unknown): v is RaceRuleset {
+  return v === 'classic' || v === 'item' || v === 'royale' || v === 'bomb';
+}
+
+export type RaceWeatherId = 'sunny' | 'ice' | 'storm' | 'wind' | 'lava' | 'neon';
+export type RaceWeatherDef = {
+  id: RaceWeatherId;
+  name: string;
+  emoji: string;
+  tag: string;
+  desc: string;
+};
+export const RACE_WEATHERS: readonly RaceWeatherDef[] = [
+  { id: 'sunny', name: '晴空高速', emoji: '☀️', tag: '尾流拉扯', desc: '视野绝佳的高速红土场，中后段尾流追击极强，反复易主。' },
+  { id: 'ice', name: '极地冰面', emoji: '❄️', tag: '高滑惯性', desc: '冰蓝滑溜赛道，冲刺飙更远、打滑刹不住、碰撞退更狠！' },
+  { id: 'storm', name: '雷暴泥泞', emoji: '⚡', tag: '落雷水滑', desc: '暴雨湿泥赛道，随时天降落雷劈领跑，踩中水坑也会猛滑加速。' },
+  { id: 'wind', name: '妖风峡谷', emoji: '🌪️', tag: '风向骤变', desc: '前半程顶风贴身肉搏，后半程突转十二级顺风全员火箭狂飙！' },
+  { id: 'lava', name: '熔岩裂谷', emoji: '🌋', tag: '地火喷发', desc: '炙热火山跑道，中盘地火喷泉随机爆发，烫屁股暴走或震晕！' },
+  { id: 'neon', name: '暗夜霓虹', emoji: '🌙', tag: '狂热超频', desc: '赛博夜场狂热局，冲刺倍率提升、事件节奏加密、终盘全员暴走！' },
+] as const;
+export const RACE_WEATHER_MAP: Record<RaceWeatherId, RaceWeatherDef> = Object.fromEntries(
+  RACE_WEATHERS.map((w) => [w.id, w]),
+) as Record<RaceWeatherId, RaceWeatherDef>;
+export function isRaceWeather(v: unknown): v is RaceWeatherId {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(RACE_WEATHER_MAP, v);
+}
+
 export type RaceEventKind =
   | 'boost' | 'stumble' | 'clash' | 'reverse' | 'swap'
-  | 'vanish' | 'ko' | 'sweep' | 'void' | 'item';
+  | 'vanish' | 'ko' | 'sweep' | 'void' | 'item'
+  | 'trait' | 'weather' | 'royale' | 'bomb';
 export type RaceEventFx =
   | 'eaten' | 'flee' | 'fly' | 'drop'
-  | 'swap' | 'shuffle' | 'reverse' | 'shield' | 'bomb' | 'bolt' | 'boost' | 'stumble' | 'freeze' | 'magnet';
+  | 'swap' | 'shuffle' | 'reverse' | 'shield' | 'mirror' | 'bomb' | 'bolt' | 'boost' | 'stumble' | 'freeze' | 'magnet'
+  | 'rewind' | 'chain' | 'ghost' | 'star' | 'tornado' | 'vampire' | 'ufo' | 'equalize' | 'trait' | 'weather' | 'hotpotato';
 export type RaceStats = {
   durationMs: number;
   leadChanges: number;
   closeGapMs: number | null;
   comeback: boolean;
   eventCount: number;
+  traitCount: number;
+  weather?: RaceWeatherId;
 };
 export type RaceEvent = {
   at: number;          // 距发车时刻（毫秒）
   kind: RaceEventKind; // 事件类型
-  actor: number;       // 触发主角的 dog 编号
+  actor: number;       // 触发主角的 dog 编号（全局事件为 -1 或主触发者）
   targets: number[];   // 受影响的 dog 编号
   title: string;       // 突发快讯短标题
   text: string;        // 通用可读播报正文（带玩家名）
@@ -598,23 +635,57 @@ export type RaceEvent = {
   fx?: RaceEventFx;    // 赛道动画演出类型（eaten/flee/fly/drop 触发真消失！）
   item?: string;       // 道具赛道具图标
   out?: boolean;       // true 表示 targets 在此时刻永久淘汰并从赛道消失
-  shielded?: boolean;  // true 表示被无敌铁锅盾成功格挡
+  shielded?: boolean;  // true 表示被无敌铁锅盾/反射魔镜/禅定金钟成功格挡或弹反
+  trait?: PetTraitId;  // 私宠特性觉醒标记（渲染专属黑金光效）
+  weather?: RaceWeatherId; // 赛场天气事件标记
+  golden?: boolean;    // 紫金超级盲盒开出标记
 };
 export type RaceBox = {
   dog: number;
   p: number;           // 赛道比例位置（0..1）
   at: number;          // 被撞碎的时刻（ms，<=0 表示未撞到）
   item: string;        // 开出的道具图标
+  golden?: boolean;    // true = 紫金超级盲盒（必出 S 级神装）
+};
+export type RaceTrap = {
+  id: number;
+  dog: number;         // 落点所在泳道的 dog 编号
+  p: number;           // 赛道比例位置（0..1）
+  kind: 'banana' | 'icemine';
+  owner: number;       // 抛投者 dog 编号
+  at: number;          // 铺设时刻（ms）
+  hitAt?: number;      // 被踩中/撞碎时刻（ms）
+  broken?: boolean;    // true = 被无敌星/霸王震波/吃货吞噬化解
+};
+export type RaceKillGate = {
+  p: number;           // 血红死神线比例位置
+  warnAt: number;      // 警戒闪烁开始时刻（ms）
+  at: number;          // 处决落刀时刻（ms）
+  victim: number;      // 被处决选手 dog 编号（-1 = 未触发）
+};
+export type RaceBombSpan = {
+  holder: number;      // 持弹选手 dog 编号
+  from: number;        // 开始持弹时刻（ms）
+  to: number;          // 结束持弹时刻（传走或引爆，ms）
+  explodeAt: number;   // 本轮炸弹归零引爆时刻（ms）
+  exploded?: boolean;  // true 表示这一段结束时当场爆炸
+  kind: 'mode' | 'item';
 };
 export type TrackPayload = {
   tracks: Record<number, [number, number][]>;
   boxes?: RaceBox[];
+  weather?: RaceWeatherId;
+  traps?: RaceTrap[];
+  gates?: RaceKillGate[];
+  lava?: [number, number][];
+  bombLog?: RaceBombSpan[];
 };
 export type RigEvent = {
   kind: 'none' | RaceEventKind;
   actor?: number;
   target?: number;
   item?: string;
+  weather?: RaceWeatherId;
 };
 
 type DramaItem = { title: string; text: string; badge: string; icon?: string; fx?: RaceEventFx };
@@ -837,6 +908,11 @@ type PlanResult = {
   endMs: number;
   voided: boolean;
   swept: boolean;
+  weather: RaceWeatherId;
+  traps?: RaceTrap[];
+  gates?: RaceKillGate[];
+  lava?: [number, number][];
+  bombLog?: RaceBombSpan[];
 };
 
 /** 计算单场比赛的高光统计（纯函数，旧记录也可直接推导，无需改表）。 */
@@ -846,6 +922,7 @@ export function raceStats(
   order: number[] | null | undefined,
   events: RaceEvent[] = [],
   endMs = 0,
+  weather?: RaceWeatherId,
 ): RaceStats {
   const voidEv = events.find((e) => e.kind === 'void');
   const outAt = new Map<number, number>();
@@ -904,10 +981,11 @@ export function raceStats(
     ? Math.max(0, Math.round(finOf(aliveOrder[1]) - finOf(aliveOrder[0])))
     : null;
   const durationMs = Math.max(0, Math.round(voidEv ? voidEv.at : (winner >= 0 ? finOf(winner) : endMs)));
-  return { durationMs, leadChanges, closeGapMs, comeback, eventCount: events.length };
+  const traitCount = events.filter((e) => e.kind === 'trait' || !!e.trait).length;
+  return { durationMs, leadChanges, closeGapMs, comeback, eventCount: events.length, traitCount, ...(weather ? { weather } : {}) };
 }
 
-/* —— 通用赛狗物理：体能波浪 + 软尾流追赶（对动物编号与所有性格严格期望公平） —— */
+/* —— 通用赛狗物理：体能波浪 + 6 大天气手感 + 私宠特性觉醒 + 对称尾流追赶（严格数学公平） —— */
 type SimDog = {
   dog: number;
   trait: PetTraitId | null;
@@ -916,10 +994,27 @@ type SimDog = {
   pace: number;
   paceAt: number;
   boostUntil: number;
+  boostMult: number;
+  delayedBoostFrom: number;
+  delayedBoostUntil: number;
+  delayedBoostMult: number;
   slowUntil: number;
+  slowMult: number;
   stunUntil: number;
   reverseUntil: number;
   shieldUntil: number;
+  mirrorUntil: number;
+  ghostUntil: number;
+  starUntil: number;
+  bossWaveUntil: number;
+  bossHitAt: Record<number, number>;
+  starHitAt: Record<number, number>;
+  overheatFrom: number;
+  overheatUntil: number;
+  chainTarget: number;
+  chainUntil: number;
+  skillUsed: boolean;
+  skillAtP: number;
   frenzy: boolean;
   eliminated: boolean;
   finAt: number;
@@ -927,33 +1022,92 @@ type SimDog = {
   frames: [number, number][];
 };
 
+function makeSimDog(d: number, baseV: number, owners?: RaceOwners): SimDog {
+  return {
+    dog: d,
+    trait: traitOf(d, owners),
+    p: 0,
+    baseV,
+    pace: 0.92 + rf() * 0.16,
+    paceAt: 8 + rnd(8),
+    boostUntil: 0,
+    boostMult: 1.92,
+    delayedBoostFrom: 0,
+    delayedBoostUntil: 0,
+    delayedBoostMult: 1.92,
+    slowUntil: 0,
+    slowMult: 0.45,
+    stunUntil: 0,
+    reverseUntil: 0,
+    shieldUntil: 0,
+    mirrorUntil: 0,
+    ghostUntil: 0,
+    starUntil: 0,
+    bossWaveUntil: 0,
+    bossHitAt: {},
+    starHitAt: {},
+    overheatFrom: 0,
+    overheatUntil: 0,
+    chainTarget: -1,
+    chainUntil: 0,
+    skillUsed: false,
+    skillAtP: 0.32 + rf() * 0.36,
+    frenzy: false,
+    eliminated: false,
+    finAt: 0,
+    nextBox: 0,
+    frames: [[0, 0]],
+  };
+}
+
+function setBoost(s: SimDog, until: number, mult = 1.92) {
+  if (until > s.boostUntil) {
+    s.boostUntil = until;
+    s.boostMult = mult;
+  } else {
+    s.boostMult = Math.max(s.boostMult, mult);
+  }
+}
+
+function setSlow(s: SimDog, until: number, mult = 0.45) {
+  if (until > s.slowUntil) {
+    s.slowUntil = until;
+    s.slowMult = mult;
+  } else {
+    s.slowMult = Math.min(s.slowMult, mult);
+  }
+}
+
+function pickWeather(rigEvent?: RigEvent): RaceWeatherId {
+  if (rigEvent?.weather && isRaceWeather(rigEvent.weather)) return rigEvent.weather;
+  if (rigEvent) return 'sunny';
+  return RACE_WEATHERS[rnd(RACE_WEATHERS.length)].id;
+}
+
 /** 性格步频曲线：各性格波动形态迥异，但数学期望严格对齐默认基准（1.0228），零数值偏向。 */
 function drawPace(trait?: PetTraitId | null): number {
   const r = rf();
   if (trait === 'sprint') {
-    // 暴走冲锋：过山车节奏，爆发猛但也爱喘大气（0.32*1.46 + 0.32*0.58 + 0.36*1.027 = 1.0225）
     if (r < 0.32) return 1.36 + rf() * 0.20;
     if (r < 0.64) return 0.48 + rf() * 0.20;
     return 0.927 + rf() * 0.20;
   }
   if (trait === 'steady') {
-    // 佛系稳健：步调平稳极少暴走或掉链子（0.10*1.18 + 0.10*0.86 + 0.80*1.0235 = 1.0228）
     if (r < 0.10) return 1.12 + rf() * 0.12;
     if (r < 0.20) return 0.80 + rf() * 0.12;
     return 0.9635 + rf() * 0.12;
   }
   if (trait === 'glutton') {
-    // 干饭吃货：明显顿挫，闻香猛蹿 + 刹停啃食（0.26*1.44 + 0.24*0.60 + 0.50*1.0088 = 1.0228）
     if (r < 0.26) return 1.34 + rf() * 0.20;
     if (r < 0.50) return 0.50 + rf() * 0.20;
     return 0.9088 + rf() * 0.20;
   }
-  if (r < 0.22) return 1.24 + rf() * 0.22; // 小爆发追击
-  if (r < 0.42) return 0.60 + rf() * 0.20; // 短暂喘气给反超窗口
-  return 0.86 + rf() * 0.30;               // 常规拉锯巡航
+  if (r < 0.22) return 1.24 + rf() * 0.22;
+  if (r < 0.42) return 0.60 + rf() * 0.20;
+  return 0.86 + rf() * 0.30;
 }
 
-/** 性格状态时长对称缩放系数：steady 轻微减震（×0.94），sprint 轻微过载（×1.04），兼顾手感差异与绝对公平。 */
+/** 性格状态时长对称缩放系数：steady 轻微减震，sprint 轻微过载，兼顾手感与公平。 */
 function traitDurScale(trait?: PetTraitId | null): number {
   if (trait === 'steady') return 0.94;
   if (trait === 'sprint') return 1.04;
@@ -975,39 +1129,319 @@ function pushSimFrame(s: SimDog, t: number) {
   s.frames.push([t, pv]);
 }
 
-/** 步进一帧物理（100ms）：使用步前快照计算对称风阻/尾流，线性插值精确到 1ms 冲线避免同帧偏置。 */
-function stepPhysics(states: SimDog[], step: number, t: number, DT: number) {
+type PushEvFn = (ev: Omit<RaceEvent, 'text'> & { tpl: string }) => void;
+
+/**
+ * 统一防御 / 弹反 / 私宠被动特性拦截器：
+ * 优先级：幽灵/彩虹星霸体免控 -> 反射魔镜反弹给施法者 -> 铁锅盾格挡 -> 私宠被动特性（稳健禅定金钟 / 吃货暴食反吃 / 欧皇欧气哑弹）。
+ */
+function defendAttack(
+  attacker: SimDog | null,
+  tgt: SimDog,
+  what: string,
+  icon: string,
+  t: number,
+  pushEv: PushEvFn,
+  opts: { allowTrait?: boolean; edible?: boolean; lockOn?: boolean; allowReflect?: boolean } = {},
+): 'hit' | 'blocked' | 'reflect' {
+  if (t < tgt.ghostUntil || t < tgt.starUntil) {
+    const isStar = t < tgt.starUntil;
+    pushEv({
+      at: t, kind: 'item', actor: tgt.dog, targets: attacker && attacker.dog !== tgt.dog ? [attacker.dog] : [],
+      title: isStar ? '彩虹霸体！' : '幽灵穿透！',
+      tpl: isStar
+        ? `🌈 {a} 沐浴彩虹无敌星霸体护身，直接无视了${attacker && attacker.dog !== tgt.dog ? ' {t} 的' : ''}${what}！`
+        : `👻 {a} 处于幽灵虚化状态，${what}直接穿身而过完全没打中！`,
+      badge: isStar ? '彩虹霸体' : '幽灵穿透', icon: isStar ? '🌈' : '👻', fx: isStar ? 'star' : 'ghost', item: icon, shielded: true,
+    });
+    return 'blocked';
+  }
+  if (opts.allowReflect !== false && t < tgt.mirrorUntil && attacker && attacker.dog !== tgt.dog && !attacker.eliminated && !attacker.finAt) {
+    tgt.mirrorUntil = 0;
+    pushEv({
+      at: t, kind: 'item', actor: tgt.dog, targets: [attacker.dog],
+      title: '魔镜弹反！',
+      tpl: `🪞 {a} 亮出反射魔镜「嗡」一声，把 {t} 的${what}原封不动弹回对方脸上！`,
+      badge: '魔镜弹反', icon: '🪞', fx: 'mirror', item: icon, shielded: true,
+    });
+    return 'reflect';
+  }
+  if (t < tgt.shieldUntil) {
+    tgt.shieldUntil = 0;
+    pushEv({
+      at: t, kind: 'item', actor: tgt.dog, targets: attacker && attacker.dog !== tgt.dog ? [attacker.dog] : [],
+      title: '铁锅盾格挡！',
+      tpl: attacker && attacker.dog !== tgt.dog
+        ? `🛡️ {a} 举起铁锅盾「铛」一声弹开了 {t} 的${what}！`
+        : `🛡️ {a} 举起铁锅盾「铛」一声硬扛下了${what}！`,
+      badge: '盾挡成功', icon: '🛡️', fx: 'shield', item: icon, shielded: true,
+    });
+    return 'blocked';
+  }
+  if (opts.allowTrait !== false && !tgt.skillUsed) {
+    if (tgt.trait === 'steady') {
+      tgt.skillUsed = true;
+      setBoost(tgt, t + 750, 1.36);
+      pushEv({
+        at: t, kind: 'trait', actor: tgt.dog, targets: attacker && attacker.dog !== tgt.dog ? [attacker.dog] : [],
+        title: '特性·禅定金钟！',
+        tpl: `🐢 【禅定金钟】{a} 心如止水闪出金色护心罩，轻松化解${what}稳健提速！`,
+        badge: '禅定免控', icon: '🐢', fx: 'trait', trait: 'steady', shielded: true,
+      });
+      return 'blocked';
+    }
+    if (tgt.trait === 'glutton' && opts.edible) {
+      tgt.skillUsed = true;
+      setBoost(tgt, t + 1050, 1.54);
+      pushEv({
+        at: t, kind: 'trait', actor: tgt.dog, targets: attacker && attacker.dog !== tgt.dog ? [attacker.dog] : [],
+        title: '特性·暴食反吃！',
+        tpl: `🍖 【暴食反吃】{a} 眼冒金光，一口把飞来的${what}生吞进肚，嘎嘣嚼完狂暴冲刺！`,
+        badge: '生吞反冲', icon: '🍖', fx: 'trait', trait: 'glutton', shielded: true,
+      });
+      return 'blocked';
+    }
+    if (tgt.trait === 'lucky' && opts.lockOn) {
+      tgt.skillUsed = true;
+      setBoost(tgt, t + 850, 1.42);
+      pushEv({
+        at: t, kind: 'trait', actor: tgt.dog, targets: attacker && attacker.dog !== tgt.dog ? [attacker.dog] : [],
+        title: '特性·欧气哑弹！',
+        tpl: `🍀 【欧皇附体】{a} 锦鲤护体！${what}竟当场哑火冒青烟，反手踩中顺风疾驰！`,
+        badge: '欧气闪避', icon: '🍀', fx: 'trait', trait: 'lucky', shielded: true,
+      });
+      return 'blocked';
+    }
+  }
+  return 'hit';
+}
+
+/**
+ * 赛中主动私宠特性觉醒（全模式通用！公共狗也有对称静默本能爆发保证与私宠 1:1 绝对公平）。
+ */
+function tickTraitSkills(
+  states: SimDog[],
+  t: number,
+  pushEv: PushEvFn,
+  allowTrait: boolean,
+  traps?: RaceTrap[],
+) {
+  if (!allowTrait) return;
+  const active = states.filter((s) => !s.eliminated && !s.finAt);
+  if (active.length < 2) return;
+  const hasAnyPet = states.some((s) => s.trait != null);
+  const byRank = shuffleInPlace(active.slice()).sort((a, b) => b.p - a.p);
+
+  for (const s of shuffleInPlace(active.slice())) {
+    if (s.skillUsed) continue;
+    // 所有性格统一使用对称的 skillAtP（0.32~0.68），杜绝前后程风阻偏置
+    if (s.p < s.skillAtP || s.p > 0.87) continue;
+    if (t < s.stunUntil || t < s.reverseUntil) continue;
+
+    s.skillUsed = true;
+    if (!s.trait) {
+      if (hasAnyPet) setBoost(s, t + 1650, 1.66);
+      continue;
+    }
+
+    if (s.trait === 'sprint') {
+      setBoost(s, t + 2150, 1.98);
+      s.overheatFrom = t + 2150;
+      s.overheatUntil = t + 3450;
+      pushEv({
+        at: t, kind: 'trait', actor: s.dog, targets: [],
+        title: '特性·氮气过载！',
+        tpl: '⚡ 【氮气过载】{a} 火箭脾气彻底燃爆，尾部喷出蓝橙氮气火焰疯狂飙车！',
+        badge: '氮气过载', icon: '⚡', fx: 'trait', trait: 'sprint',
+      });
+    } else if (s.trait === 'steady') {
+      setBoost(s, t + 1680, 1.68);
+      pushEv({
+        at: t, kind: 'trait', actor: s.dog, targets: [],
+        title: '特性·禅定金钟！',
+        tpl: '🐢 【禅定金钟】{a} 闭目凝神周身泛起金色禅光，稳如泰山悄然提速反超！',
+        badge: '禅定巡航', icon: '🐢', fx: 'trait', trait: 'steady',
+      });
+    } else if (s.trait === 'trickster') {
+      const others = active.filter((o) => o.dog !== s.dog);
+      const buffOwner = others.find((o) => t < o.boostUntil || t < o.shieldUntil || t < o.mirrorUntil || t < o.starUntil);
+      if (buffOwner) {
+        let stolen = '加速状态';
+        if (t < buffOwner.mirrorUntil) {
+          buffOwner.mirrorUntil = 0; s.mirrorUntil = Math.max(s.mirrorUntil, t + 6000); setBoost(s, t + 1150, 1.55); stolen = '反射魔镜';
+        } else if (t < buffOwner.shieldUntil) {
+          buffOwner.shieldUntil = 0; s.shieldUntil = Math.max(s.shieldUntil, t + 6000); setBoost(s, t + 1150, 1.55); stolen = '铁锅护盾';
+        } else {
+          buffOwner.boostUntil = 0; setBoost(s, t + 1700, 1.76); stolen = '狂飙加速';
+        }
+        pushEv({
+          at: t, kind: 'trait', actor: s.dog, targets: [buffOwner.dog],
+          title: '特性·顺手牵羊！',
+          tpl: `🎭 【顺手牵羊】{a} 戏精附体闪电出手，把 {t} 身上的${stolen}直接顺到自己身上！`,
+          badge: '顺手牵羊', icon: '🎭', fx: 'trait', trait: 'trickster',
+        });
+      } else {
+        const tgt = byRank.find((o) => o.dog !== s.dog && o.p >= s.p) || others[rnd(others.length)];
+        if (tgt) {
+          const def = defendAttack(s, tgt, '影帝假摔碰瓷', '🎭', t, pushEv, { allowTrait: false, allowReflect: false });
+          if (def === 'hit') tgt.stunUntil = Math.max(tgt.stunUntil, t + 950);
+          setBoost(s, t + 1550, 1.68);
+          pushEv({
+            at: t, kind: 'trait', actor: s.dog, targets: [tgt.dog],
+            title: '特性·影帝碰瓷！',
+            tpl: '🎭 【顺手牵羊】{a} 突然戏精上身假摔碰瓷，把 {t} 唬得急刹自己趁机溜走！',
+            badge: '影帝碰瓷', icon: '🎭', fx: 'trait', trait: 'trickster',
+          });
+        }
+      }
+    } else if (s.trait === 'glutton') {
+      s.stunUntil = Math.max(s.stunUntil, t + 760);
+      s.delayedBoostFrom = t + 760;
+      s.delayedBoostUntil = t + 2660;
+      s.delayedBoostMult = 1.80;
+      pushEv({
+        at: t, kind: 'trait', actor: s.dog, targets: [],
+        title: '特性·闻香暴走！',
+        tpl: '🍖 【暴食反吃】{a} 猛嗅到终点烤肉大餐香气，先流了半秒口水随即暴走狂冲！',
+        badge: '闻香暴走', icon: '🍖', fx: 'trait', trait: 'glutton',
+      });
+    } else if (s.trait === 'lucky') {
+      setBoost(s, t + 1550, 1.62);
+      pushEv({
+        at: t, kind: 'trait', actor: s.dog, targets: [],
+        title: '特性·欧皇附体！',
+        tpl: '🍀 【欧皇附体】{a} 脚下凭空刮起金色彩虹顺风带，欧气爆棚轻松甩开大部队！',
+        badge: '欧皇顺风', icon: '🍀', fx: 'trait', trait: 'lucky',
+      });
+    } else if (s.trait === 'boss') {
+      s.bossWaveUntil = t + 2050;
+      setBoost(s, t + 1120, 1.44);
+      if (traps) {
+        for (const tr of traps) {
+          if (!tr.hitAt && tr.dog === s.dog && tr.p >= s.p && tr.p <= s.p + 0.14) {
+            tr.hitAt = t;
+            tr.broken = true;
+          }
+        }
+      }
+      pushEv({
+        at: t, kind: 'trait', actor: s.dog, targets: [],
+        title: '特性·霸王震波！',
+        tpl: '🔥 【霸王震波】{a} 开启重装拆家红焰领域，横冲直撞凡是贴身者统统震飞！',
+        badge: '霸王震波', icon: '🔥', fx: 'trait', trait: 'boss',
+      });
+    }
+  }
+
+  for (const s of active) {
+    const isStar = t < s.starUntil;
+    const isBoss = t < s.bossWaveUntil;
+    if (!isStar && !isBoss) continue;
+    for (const o of active) {
+      if (o.dog === s.dog) continue;
+      if (Math.abs(o.p - s.p) <= (isBoss ? 0.040 : 0.036)) {
+        const hitMap = isStar ? s.starHitAt : s.bossHitAt;
+        if (hitMap[o.dog] && t - hitMap[o.dog] < 2400) continue;
+        hitMap[o.dog] = t;
+        const def = defendAttack(s, o, isStar ? '彩虹霸体撞击' : '霸王震波', isStar ? '🌈' : '🔥', t, pushEv, { allowTrait: true, allowReflect: false });
+        if (def === 'hit') {
+          o.p = Math.max(0.03, o.p - (isStar ? 0.045 : 0.032));
+          o.stunUntil = Math.max(o.stunUntil, t + (isStar ? 1000 : 750));
+          pushSimFrame(o, t);
+          pushEv({
+            at: t, kind: isStar ? 'item' : 'trait', actor: s.dog, targets: [o.dog],
+            title: isStar ? '彩虹撞飞！' : '霸王震退！',
+            tpl: isStar
+              ? '🌈 {a} 顶着彩虹无敌星擦肩掠过，顺手把 {t} 撞得七荤八素！'
+              : '🔥 【霸王震波】{a} 红焰气浪横扫，把贴身的 {t} 直接震退打滑！',
+            badge: isStar ? '被星撞飞' : '被震退了', icon: isStar ? '🌈' : '🔥',
+            fx: isStar ? 'star' : 'trait', ...(isStar ? { item: '🌈' } : { trait: 'boss' }),
+          });
+        }
+      }
+    }
+  }
+}
+
+/** 步进一帧物理（100ms）：集成 6 大赛场天气手感、尾流风阻、命运锁链、过热/延迟加速，1ms 精准冲线插值。 */
+function stepPhysics(
+  states: SimDog[],
+  step: number,
+  t: number,
+  DT: number,
+  weather: RaceWeatherId = 'sunny',
+  bombHolderDog = -1,
+  uniformPace = false,
+) {
   const active = states.filter((s) => !s.eliminated && !s.finAt);
   if (!active.length) return;
   const snap = active.map((s) => ({ s, p: s.p })).sort((a, b) => b.p - a.p);
   const leadP = snap[0].p;
   const secondP = snap.length > 1 ? snap[1].p : leadP;
+  const byDog = new Map<number, SimDog>(states.map((s) => [s.dog, s]));
 
   for (const { s, p: prevP } of snap) {
-    if (step >= s.paceAt) {
-      s.pace = drawPace(s.trait);
-      s.paceAt = step + 10 + rnd(9); // 每 1.0~1.8s 变一次节奏波段
-    }
-    let mult = s.pace;
-    if (t < s.stunUntil) {
-      mult = 0;
-    } else if (t < s.reverseUntil) {
-      mult = -0.78;
-    } else {
-      // 软尾流与领跑风阻（仅在前 86% 赛程生效，最后 14% 彻底放开自由冲刺）
-      if (snap.length >= 2 && prevP < 0.86 && !s.frenzy) {
-        if (prevP >= leadP - 1e-6 && leadP - secondP > 0.055) {
-          mult *= Math.max(0.78, 1 - (leadP - secondP - 0.055) * 1.35);
-        } else if (leadP - prevP > 0.07) {
-          mult *= Math.min(1.30, 1 + (leadP - prevP - 0.07) * 1.10);
-        }
-      }
-      if (t < s.boostUntil) mult *= 1.92;
-      if (t < s.slowUntil) mult *= 0.45;
-      if (s.frenzy) mult = Math.max(mult, 1.88);
+    if (s.delayedBoostFrom && t >= s.delayedBoostFrom && t < s.delayedBoostUntil) {
+      setBoost(s, s.delayedBoostUntil, s.delayedBoostMult);
+      s.delayedBoostFrom = 0;
     }
 
-    const rawNext = prevP + s.baseV * mult;
+    if (step >= s.paceAt) {
+      const nextPace = drawPace(uniformPace ? null : s.trait);
+      s.pace = weather === 'ice' ? (s.pace * 0.35 + (1 + (nextPace - 1) * 1.32) * 0.65) : nextPace;
+      s.paceAt = step + (weather === 'ice' ? 12 + rnd(9) : 10 + rnd(9));
+    }
+
+    let mult = s.pace;
+    if (t < s.stunUntil) {
+      mult = weather === 'ice' ? 0.14 : 0;
+    } else if (t < s.reverseUntil) {
+      mult = weather === 'ice' ? -0.96 : -0.78;
+    } else {
+      if (snap.length >= 2 && prevP < 0.86 && !s.frenzy) {
+        const catchBonus = weather === 'sunny' ? 1.24 : 1.12;
+        if (prevP >= leadP - 1e-6 && leadP - secondP > 0.052) {
+          mult *= Math.max(0.76, 1 - (leadP - secondP - 0.052) * 1.40);
+        } else if (leadP - prevP > 0.065) {
+          mult *= Math.min(1.34, 1 + (leadP - prevP - 0.065) * catchBonus);
+        }
+      }
+      if (weather === 'wind') {
+        mult *= leadP < 0.46 ? 0.88 : 1.22;
+      } else if (weather === 'neon' && leadP >= 0.74) {
+        mult *= 1.16;
+      }
+      if (t < s.starUntil) {
+        mult = Math.max(mult, 1.0) * 2.02;
+      } else if (t < s.boostUntil) {
+        mult *= s.boostMult * (weather === 'neon' ? 1.08 : weather === 'ice' ? 1.10 : 1);
+      }
+      if (t < s.slowUntil) {
+        mult *= s.slowMult;
+      }
+      if (s.overheatFrom && t >= s.overheatFrom && t < s.overheatUntil) {
+        mult *= 0.46;
+      }
+      if (s.dog === bombHolderDog) {
+        const others = snap.filter((x) => x.s.dog !== s.dog);
+        const anyAhead = others.some((x) => x.p >= prevP - 0.015);
+        const closestBehind = others.reduce((m, x) => Math.max(m, x.p), 0);
+        if (anyAhead) mult *= 1.34;
+        else if (prevP - closestBehind > 0.065) mult *= 0.84;
+        else mult *= 1.15;
+      }
+      if (s.frenzy) mult = Math.max(mult, 1.92);
+    }
+
+    let rawNext = prevP + s.baseV * mult;
+
+    if (s.chainTarget >= 0 && t < s.chainUntil) {
+      const ct = byDog.get(s.chainTarget);
+      if (ct && !ct.eliminated && !ct.finAt && ct.p > rawNext) {
+        rawNext += Math.min(0.028, (ct.p - rawNext) * 0.36);
+      }
+    }
+
     if (rawNext >= 1) {
       const frac = (1 - prevP) / Math.max(1e-6, rawNext - prevP);
       s.p = 1;
@@ -1015,47 +1449,157 @@ function stepPhysics(states: SimDog[], step: number, t: number, DT: number) {
       pushSimFrame(s, s.finAt);
     } else {
       s.p = Math.max(0.02, rawNext);
-      if (step % 3 === 0 || t < s.stunUntil || t < s.reverseUntil || t < s.boostUntil || t < s.slowUntil || s.frenzy) {
+      const hotState = t < s.stunUntil || t < s.reverseUntil || t < s.boostUntil || t < s.slowUntil
+        || t < s.starUntil || t < s.bossWaveUntil || t < s.chainUntil || s.frenzy || s.dog === bombHolderDog;
+      if (step % 3 === 0 || hotState) {
         pushSimFrame(s, t);
       }
     }
   }
 }
 
-/* —— 道具赛 12 大道具与 100ms 物理时间步仿真 —— */
-export const ITEM_BOX_POS = [0.16, 0.38, 0.62, 0.82];
-type ItemId =
-  | 'rocket' | 'shield' | 'banana' | 'missile' | 'bolt' | 'portal'
-  | 'freeze' | 'magnet' | 'mushroom' | 'blackhole' | 'blueshell' | 'roulette';
+/** 中盘赛场天气奇观突发事件（经典/道具/大逃杀/传花通用，彻底改变每局环境体感）。 */
+function triggerWeatherEvent(
+  weather: RaceWeatherId,
+  states: SimDog[],
+  t: number,
+  pushEv: PushEvFn,
+  allowTrait: boolean,
+) {
+  const active = shuffleInPlace(states.filter((s) => !s.eliminated && !s.finAt)).sort((a, b) => b.p - a.p);
+  if (active.length < 2) return;
+  const lead = active[0];
+  const back = active.slice(Math.max(1, Math.floor(active.length / 2)));
 
-const ITEM_ICON: Record<ItemId, string> = {
+  if (weather === 'storm') {
+    const def = defendAttack(null, lead, '天降落雷', '⚡', t, pushEv, { allowTrait, lockOn: true, allowReflect: false });
+    if (def === 'hit') {
+      lead.stunUntil = Math.max(lead.stunUntil, t + 1350);
+    }
+    const luckyBack = back[rnd(back.length)];
+    if (luckyBack) setBoost(luckyBack, t + 1500, 1.75);
+    pushEv({
+      at: t, kind: 'weather', actor: lead.dog, targets: luckyBack ? [lead.dog, luckyBack.dog] : [lead.dog],
+      title: '雷暴天降落雷！',
+      tpl: luckyBack
+        ? '⚡ 【雷暴泥泞】一道惊雷劈向领跑的 {a}，后排趁机踩中水滑带疯狂追击！'
+        : '⚡ 【雷暴泥泞】一道惊雷劈在赛道中央，领跑的 {a} 吓得原地打滑！',
+      badge: '雷暴落雷', icon: '⚡', fx: 'weather', weather: 'storm',
+    });
+  } else if (weather === 'ice') {
+    const victims = active.slice(0, Math.min(2, active.length));
+    for (const v of victims) {
+      if (defendAttack(null, v, '极地冰面打滑', '❄️', t, pushEv, { allowTrait, allowReflect: false }) === 'hit') {
+        v.p = Math.max(0.04, v.p - 0.045);
+        setSlow(v, t + 1400, 0.48);
+        pushSimFrame(v, t);
+      }
+    }
+    pushEv({
+      at: t, kind: 'weather', actor: victims[0].dog, targets: victims.map((x) => x.dog),
+      title: '极地镜面结冰！',
+      tpl: '❄️ 【极地冰面】寒流骤降整条赛道结成镜面滑冰场，前排 {t} 刹不住车连环打滑！',
+      badge: '冰面打滑', icon: '❄️', fx: 'weather', weather: 'ice',
+    });
+  } else if (weather === 'wind') {
+    for (const s of active) setBoost(s, t + 1450, 1.55);
+    pushEv({
+      at: t, kind: 'weather', actor: active[active.length - 1].dog, targets: active.map((x) => x.dog),
+      title: '十二级顺风来袭！',
+      tpl: '🌪️ 【妖风峡谷】风向轰然逆转成十二级大顺风，全场贴地起飞疯狂超车！',
+      badge: '十二级顺风', icon: '🌪️', fx: 'weather', weather: 'wind',
+    });
+  } else if (weather === 'lava') {
+    const tgt = active[rnd(active.length)];
+    if (rf() < 0.55) {
+      setBoost(tgt, t + 1900, 2.02);
+      pushEv({
+        at: t, kind: 'weather', actor: tgt.dog, targets: [],
+        title: '熔岩喷泉烫屁股！',
+        tpl: '🌋 【熔岩裂谷】地火喷泉刚好在 {a} 脚下喷发，烫得它嗷嗷狂叫弹射狂飙！',
+        badge: '烫脚狂飙', icon: '🌋', fx: 'weather', weather: 'lava',
+      });
+    } else {
+      const def = defendAttack(null, tgt, '熔岩冲击波', '🌋', t, pushEv, { allowTrait, allowReflect: false });
+      if (def === 'hit') {
+        tgt.p = Math.max(0.04, tgt.p - 0.05);
+        tgt.stunUntil = Math.max(tgt.stunUntil, t + 1200);
+        pushSimFrame(tgt, t);
+      }
+      pushEv({
+        at: t, kind: 'weather', actor: tgt.dog, targets: [tgt.dog],
+        title: '熔岩震荡爆发！',
+        tpl: '🌋 【熔岩裂谷】跑道中央裂开熔岩喷泉，把 {a} 震得人仰马翻！',
+        badge: '熔岩震飞', icon: '🌋', fx: 'weather', weather: 'lava',
+      });
+    }
+  } else if (weather === 'neon') {
+    for (const s of back) setBoost(s, t + 1650, 1.72);
+    pushEv({
+      at: t, kind: 'weather', actor: back[0].dog, targets: back.map((x) => x.dog),
+      title: '霓虹超频狂潮！',
+      tpl: '🌙 【暗夜霓虹】赛博霓虹灯光全开进入超频时刻，后排追兵集体氮气觉醒！',
+      badge: '霓虹超频', icon: '🌙', fx: 'weather', weather: 'neon',
+    });
+  } else {
+    const chaser = back[rnd(back.length)];
+    if (chaser) {
+      setBoost(chaser, t + 1600, 1.74);
+      pushEv({
+        at: t, kind: 'weather', actor: chaser.dog, targets: [],
+        title: '晴空尾流爆发！',
+        tpl: '☀️ 【晴空高速】{a} 吃满前方高速尾流气旋，顺势一脚油门直插前排！',
+        badge: '尾流追击', icon: '☀️', fx: 'weather', weather: 'sunny',
+      });
+    }
+  }
+}
+
+/* —— 道具赛：24 种疯狂神装 + 紫金超级盲盒 + 赛道实体陷阱 + 100ms 物理仿真 —— */
+export const ITEM_BOX_POS = [0.15, 0.36, 0.58, 0.79];
+export type ItemId =
+  | 'rocket' | 'shield' | 'banana' | 'missile' | 'bolt' | 'portal'
+  | 'freeze' | 'magnet' | 'mushroom' | 'blackhole' | 'blueshell' | 'roulette'
+  | 'mirror' | 'rewind' | 'hotpotato' | 'chain' | 'ghost' | 'star'
+  | 'icemine' | 'tornado' | 'vampire' | 'doublebox' | 'ufo' | 'equalize';
+
+export const ITEM_ICON: Record<ItemId, string> = {
   rocket: '🚀', shield: '🛡️', banana: '🍌', missile: '💣', bolt: '⚡',
   portal: '🌀', freeze: '🧊', magnet: '🧲', mushroom: '🍄', blackhole: '🕳️',
   blueshell: '🧨', roulette: '🎲',
+  mirror: '🪞', rewind: '⏱️', hotpotato: '🔥', chain: '🔗', ghost: '👻',
+  star: '🌈', icemine: '❄️', tornado: '🌪️', vampire: '🩸', doublebox: '🎭',
+  ufo: '🛸', equalize: '⚖️',
 };
 
-/** 道具赛物理仿真：沿赛道布置 4 排 ❓ 道具箱，20~25s 高密乱斗，含护盾弹反、蓝龟核弹、命运洗牌与黑洞消失。 */
+/** 道具赛物理仿真：4 排发光箱（含紫金超级盲盒）+ 24 种疯狂道具 + 实体陷阱 + 私宠特性 + 6 大天气。 */
 function runItemRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): PlanResult {
   const DT = 100;
-  const states: SimDog[] = dogs.map((d) => ({
-    dog: d, trait: traitOf(d, owners), p: 0,
-    baseV: 0.0043 + rf() * 0.0005,
-    pace: 0.92 + rf() * 0.16,
-    paceAt: 8 + rnd(8),
-    boostUntil: 0, slowUntil: 0, stunUntil: 0, reverseUntil: 0, shieldUntil: 0,
-    frenzy: false, eliminated: false, finAt: 0, nextBox: 0, frames: [[0, 0]],
-  }));
+  const weather = pickWeather(rigEvent);
+  const allowTrait = !rigEvent;
+  const states: SimDog[] = dogs.map((d) => makeSimDog(d, 0.0043 + rf() * 0.0005, owners));
   const boxes: RaceBox[] = [];
+  const goldenRow = rigEvent ? -1 : (1 + rnd(3));
   for (const d of dogs) {
-    for (const bp of ITEM_BOX_POS) boxes.push({ dog: d, p: bp, at: 0, item: '❓' });
+    ITEM_BOX_POS.forEach((bp, bi) => {
+      const golden = !rigEvent && (bi === goldenRow || rf() < 0.16);
+      boxes.push({ dog: d, p: bp, at: 0, item: golden ? '💎' : '❓', ...(golden ? { golden: true } : {}) });
+    });
   }
+  const traps: RaceTrap[] = [];
+  const bombLog: RaceBombSpan[] = [];
+  let trapSeq = 1;
+  let activePotato: { holder: number; from: number; explodeAt: number; lastPassAt: number } | null = null;
   const events: RaceEvent[] = [];
   let blackholeUsed = false;
   let rouletteUsed = false;
+  let rewindUsed = false;
+  let equalizeUsed = false;
+  let weatherFired = false;
   let lastMajorAt = -9999;
   let rigConsumed = false;
 
-  const pushEv = (ev: Omit<RaceEvent, 'text'> & { tpl: string }) => {
+  const pushEv: PushEvFn = (ev) => {
     events.push({ ...ev, text: fillTpl(ev.tpl, ev.actor, ev.targets, owners) });
   };
   const aliveUnfinished = () => states.filter((s) => !s.eliminated && !s.finAt);
@@ -1064,28 +1608,54 @@ function runItemRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): 
     const alive = shuffleInPlace(aliveAll().slice()).sort((a, b) => (a.finAt && b.finAt ? a.finAt - b.finAt : b.p - a.p));
     return alive.indexOf(s);
   };
-  const pickWeightedItem = (rank: number, aliveCnt: number, t: number, p: number, trait?: PetTraitId | null): ItemId => {
+
+  const pickWeightedItem = (rank: number, aliveCnt: number, t: number, p: number, trait?: PetTraitId | null, golden = false): ItemId => {
     const leading = rank === 0;
-    const canBh = aliveCnt >= 2 && !blackholeUsed && t >= 7500;
-    const canRoulette = aliveUnfinished().length >= 3 && !rouletteUsed && p >= 0.35 && p <= 0.85;
-    const pool: [ItemId, number][] = leading
-      ? [
-          ['shield', 25], ['banana', 23], ['freeze', 15], ['bolt', 11],
-          ['mushroom', 12], ['rocket', 8], ['blackhole', canBh ? 6 : 0],
-        ]
-      : [
-          ['rocket', 18], ['missile', 15], ['portal', 14], ['magnet', 13],
-          ['blueshell', 11], ['mushroom', 11], ['freeze', 9], ['bolt', 9],
-          ['shield', 8], ['banana', 7], ['roulette', canRoulette ? 8 : 0], ['blackhole', canBh ? 8 : 0],
-        ];
-    // 性格道具风格偏好（保持各性格自加速位移总权重平衡，严格保证长期胜率绝对均等）
+    const canBh = aliveCnt >= 2 && !blackholeUsed && t >= 6500;
+    const canRoulette = aliveUnfinished().length >= 3 && !rouletteUsed && p >= 0.30 && p <= 0.86;
+    const canRewind = aliveUnfinished().length >= 2 && !rewindUsed && t >= 6000 && p >= 0.45 && p <= 0.94;
+    const canEqualize = aliveUnfinished().length >= 2 && !equalizeUsed && p >= 0.35 && p <= 0.86;
+    const canPotato = !activePotato && aliveUnfinished().length >= 2 && p <= 0.82;
+
+    let pool: [ItemId, number][];
+    if (golden) {
+      pool = [
+        ['mirror', 14], ['star', 14], ['ufo', leading ? 4 : 14], ['tornado', 12],
+        ['chain', leading ? 3 : 13], ['doublebox', 13], ['blueshell', leading ? 3 : 13],
+        ['hotpotato', canPotato ? 12 : 0], ['rewind', canRewind ? 12 : 0],
+        ['equalize', canEqualize ? 11 : 0], ['roulette', canRoulette ? 11 : 0],
+        ['blackhole', canBh ? 10 : 0],
+      ];
+    } else if (leading) {
+      pool = [
+        ['shield', 16], ['mirror', 14], ['banana', 14], ['icemine', 13],
+        ['freeze', 10], ['bolt', 9], ['mushroom', 9], ['ghost', 9],
+        ['rocket', 7], ['tornado', 6], ['vampire', 6], ['doublebox', 6],
+        ['hotpotato', canPotato ? 8 : 0], ['star', 5],
+        ['blackhole', canBh ? 5 : 0], ['rewind', canRewind ? 4 : 0],
+      ];
+    } else {
+      pool = [
+        ['rocket', 12], ['missile', 11], ['portal', 11], ['magnet', 10],
+        ['blueshell', 10], ['chain', 10], ['ufo', 9], ['vampire', 9],
+        ['star', 9], ['ghost', 8], ['mirror', 8], ['tornado', 8],
+        ['mushroom', 8], ['freeze', 7], ['bolt', 7], ['shield', 7],
+        ['banana', 7], ['icemine', 7], ['doublebox', 8],
+        ['hotpotato', canPotato ? 8 : 0],
+        ['rewind', canRewind ? 8 : 0],
+        ['equalize', canEqualize ? 8 : 0],
+        ['roulette', canRoulette ? 8 : 0],
+        ['blackhole', canBh ? 7 : 0],
+      ];
+    }
+
     const bias: Partial<Record<ItemId, number>> | null =
-      trait === 'sprint' ? { rocket: 4, mushroom: 5, magnet: -4, banana: -3, shield: -2 }
-      : trait === 'steady' ? { shield: 5, freeze: 4, rocket: 3, banana: -4, missile: -4, mushroom: -4 }
-      : trait === 'trickster' ? { portal: 6, roulette: 5, banana: 4, mushroom: 4, missile: -5, freeze: -5, shield: -4, bolt: -5 }
-      : trait === 'glutton' ? { banana: 5, magnet: 4, freeze: -5, bolt: -4 }
-      : trait === 'lucky' ? { shield: 4, magnet: 4, bolt: 5, rocket: -2, banana: -4, missile: -4, freeze: -3 }
-      : trait === 'boss' ? { missile: 7, blueshell: 6, blackhole: 4, banana: -6, freeze: -6, portal: -5 }
+      trait === 'sprint' ? { rocket: 5, star: 4, magnet: 3, vampire: 3, banana: -3, icemine: -3, shield: -3 }
+      : trait === 'steady' ? { shield: 6, mirror: 6, rocket: 5, star: 4, magnet: 3, banana: -4, missile: -4, mushroom: -4, icemine: -4 }
+      : trait === 'trickster' ? { portal: 12, roulette: 10, banana: 10, mushroom: 10, mirror: 5, doublebox: 5, ghost: 4, missile: -5, freeze: -5, shield: -4, bolt: -4 }
+      : trait === 'glutton' ? { banana: 6, magnet: 5, vampire: 5, chain: 4, freeze: -4, bolt: -4 }
+      : trait === 'lucky' ? { shield: 4, mirror: 4, ghost: 4, doublebox: 3, rocket: -3, star: -2, banana: -3, missile: -3 }
+      : trait === 'boss' ? { missile: 10, blueshell: 10, blackhole: 8, ufo: 5, tornado: 5, hotpotato: 4, banana: -5, freeze: -5, portal: -4 }
       : null;
     if (bias) {
       for (const entry of pool) {
@@ -1102,7 +1672,7 @@ function runItemRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): 
     while (s.nextBox < ITEM_BOX_POS.length && s.p >= ITEM_BOX_POS[s.nextBox] - 0.01) s.nextBox++;
   };
 
-  const triggerItem = (actor: SimDog, item: ItemId, t: number, forcedTargetDog?: number) => {
+  const triggerItem = (actor: SimDog, item: ItemId, t: number, forcedTargetDog?: number, depth = 0, golden = false) => {
     const others = aliveUnfinished().filter((x) => x.dog !== actor.dog);
     const pickTarget = (preferLeader = false): SimDog | null => {
       if (!others.length) return null;
@@ -1113,124 +1683,319 @@ function runItemRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): 
       if (preferLeader) return shuffleInPlace(others.slice()).sort((a, b) => b.p - a.p)[0];
       return others[rnd(others.length)];
     };
-    const tryShield = (tgt: SimDog, what: string, icon: string): boolean => {
-      if (t < tgt.shieldUntil) {
-        tgt.shieldUntil = 0;
-        pushEv({
-          at: t, kind: 'item', actor: tgt.dog, targets: [actor.dog],
-          title: '铁锅盾格挡！',
-          tpl: `🛡️ {a} 举起铁锅盾「铛」一声弹开了 {t} 的${what}！`,
-          badge: '盾挡成功', icon: '🛡️', fx: 'shield', item: icon, shielded: true,
-        });
-        return true;
-      }
-      return false;
-    };
+
+    const gTag = golden ? '💎黄金盲盒·' : '';
 
     if (item === 'rocket') {
-      actor.boostUntil = Math.max(actor.boostUntil, t + Math.round(2200 * traitDurScale(actor.trait)));
+      setBoost(actor, t + Math.round(2200 * traitDurScale(actor.trait)), 1.96);
       pushEv({
         at: t, kind: 'item', actor: actor.dog, targets: [],
-        title: '超级火箭！', tpl: '🚀 {a} 捡到超级火箭，尾气喷火疯狂超车！',
-        badge: '火箭狂飙', icon: '🚀', fx: 'boost', item: '🚀',
+        title: `${gTag}超级火箭！`, tpl: '🚀 {a} 捡到超级火箭，尾气喷火疯狂超车！',
+        badge: '火箭狂飙', icon: '🚀', fx: 'boost', item: '🚀', golden,
       });
     } else if (item === 'shield') {
-      actor.shieldUntil = Math.max(actor.shieldUntil, t + 6500);
+      actor.shieldUntil = Math.max(actor.shieldUntil, t + 6800);
       pushEv({
         at: t, kind: 'item', actor: actor.dog, targets: [],
-        title: '无敌铁锅盾！', tpl: '🛡️ {a} 戴上无敌铁锅盾，接下来一次攻击免疫！',
-        badge: '铁锅护体', icon: '🛡️', fx: 'shield', item: '🛡️',
+        title: `${gTag}无敌铁锅盾！`, tpl: '🛡️ {a} 戴上无敌铁锅盾，接下来一次攻击免疫！',
+        badge: '铁锅护体', icon: '🛡️', fx: 'shield', item: '🛡️', golden,
+      });
+    } else if (item === 'mirror') {
+      actor.mirrorUntil = Math.max(actor.mirrorUntil, t + 7200);
+      pushEv({
+        at: t, kind: 'item', actor: actor.dog, targets: [],
+        title: `${gTag}反射魔镜！`, tpl: '🪞 {a} 祭出反射魔镜！下次敢打它的大招将被原封不动弹回脸上！',
+        badge: '魔镜护体', icon: '🪞', fx: 'mirror', item: '🪞', golden,
+      });
+    } else if (item === 'star') {
+      actor.starUntil = Math.max(actor.starUntil, t + Math.round(2700 * traitDurScale(actor.trait)));
+      actor.stunUntil = 0; actor.slowUntil = 0; actor.reverseUntil = 0;
+      pushEv({
+        at: t, kind: 'item', actor: actor.dog, targets: [],
+        title: `${gTag}彩虹无敌星！`, tpl: '🌈 {a} 吞下彩虹无敌星全身流光溢彩，无视一切控制见谁撞谁！',
+        badge: '彩虹霸体', icon: '🌈', fx: 'star', item: '🌈', golden,
+      });
+    } else if (item === 'ghost') {
+      actor.ghostUntil = Math.max(actor.ghostUntil, t + 3000);
+      actor.stunUntil = 0; actor.slowUntil = 0; actor.reverseUntil = 0;
+      const leader = pickTarget(true);
+      let stole = '';
+      if (leader) {
+        if (t < leader.mirrorUntil) { leader.mirrorUntil = 0; actor.mirrorUntil = Math.max(actor.mirrorUntil, t + 6000); stole = '反射魔镜'; }
+        else if (t < leader.shieldUntil) { leader.shieldUntil = 0; actor.shieldUntil = Math.max(actor.shieldUntil, t + 6000); stole = '铁锅护盾'; }
+        else if (t < leader.boostUntil) { leader.boostUntil = 0; setBoost(actor, t + 1800, 1.85); stole = '加速冲刺'; }
+        else { setBoost(actor, t + 1350, 1.62); }
+      }
+      pushEv({
+        at: t, kind: 'item', actor: actor.dog, targets: leader && stole ? [leader.dog] : [],
+        title: `${gTag}幽灵奇袭！`,
+        tpl: stole
+          ? `👻 {a} 化身幽灵免疫一切，顺手把领跑 {t} 的${stole}直接顺走！`
+          : '👻 {a} 化身半透明幽灵穿墙提速，一切陷阱与攻击全部免疫！',
+        badge: '幽灵隐身', icon: '👻', fx: 'ghost', item: '👻', golden,
       });
     } else if (item === 'banana') {
       const tgt = pickTarget(false);
       if (!tgt) return;
-      if (tryShield(tgt, '香蕉皮', '🍌')) return;
-      tgt.stunUntil = Math.max(tgt.stunUntil, t + Math.round(1800 * traitDurScale(tgt.trait)));
-      pushEv({
-        at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
-        title: '巨型香蕉皮！', tpl: '🍌 {a} 甩出巨型香蕉皮，{t} 原地打滑转圈！',
-        badge: '踩蕉打滑', icon: '🍌', fx: 'stumble', item: '🍌',
-      });
+      if (tgt.p < 0.84 && !rigEvent) {
+        const tp = Math.min(0.93, tgt.p + 0.075 + rf() * 0.03);
+        traps.push({ id: trapSeq++, dog: tgt.dog, p: tp, kind: 'banana', owner: actor.dog, at: t });
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}飞扔香蕉皮！`, tpl: '🍌 {a} 精准朝 {t} 的跑道前方扔出一块巨型香蕉皮陷阱！',
+          badge: '前方蕉皮', icon: '🍌', fx: 'stumble', item: '🍌', golden,
+        });
+        return;
+      }
+      const def = defendAttack(actor, tgt, '巨型香蕉皮', '🍌', t, pushEv, { allowTrait, edible: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      victim.stunUntil = Math.max(victim.stunUntil, t + Math.round(1750 * traitDurScale(victim.trait)));
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}巨型香蕉皮！`, tpl: '🍌 {a} 甩出巨型香蕉皮，{t} 原地打滑转圈！',
+          badge: '踩蕉打滑', icon: '🍌', fx: 'stumble', item: '🍌', golden,
+        });
+      }
+    } else if (item === 'icemine') {
+      const tgt = pickTarget(true);
+      if (!tgt) return;
+      if (tgt.p < 0.84 && !rigEvent) {
+        const tp = Math.min(0.93, tgt.p + 0.075 + rf() * 0.03);
+        traps.push({ id: trapSeq++, dog: tgt.dog, p: tp, kind: 'icemine', owner: actor.dog, at: t });
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}冰霜地雷！`, tpl: '❄️ {a} 在 {t} 的跑道前方埋下一颗闪光冰霜地雷！',
+          badge: '前方冰雷', icon: '❄️', fx: 'freeze', item: '❄️', golden,
+        });
+        return;
+      }
+      const def = defendAttack(actor, tgt, '冰霜地雷', '❄️', t, pushEv, { allowTrait, edible: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      victim.stunUntil = Math.max(victim.stunUntil, t + Math.round(1950 * traitDurScale(victim.trait)));
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}冰霜地雷！`, tpl: '❄️ {a} 扔出冰霜地雷，轰一声把 {t} 冰封在原地！',
+          badge: '踩中冰雷', icon: '❄️', fx: 'freeze', item: '❄️', golden,
+        });
+      }
     } else if (item === 'missile') {
       const tgt = pickTarget(true);
       if (!tgt) return;
-      if (tryShield(tgt, '追踪红导弹', '💣')) return;
-      tgt.p = Math.max(0.04, tgt.p - 0.09);
-      tgt.stunUntil = Math.max(tgt.stunUntil, t + Math.round(1600 * traitDurScale(tgt.trait)));
-      pushSimFrame(tgt, t);
-      pushEv({
-        at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
-        title: '追踪红导弹！', tpl: '💣 {a} 发射追踪红导弹，精准把领跑的 {t} 炸飞退后！',
-        badge: '挨炸倒退', icon: '💣', fx: 'bomb', item: '💣',
-      });
+      const def = defendAttack(actor, tgt, '追踪红导弹', '💣', t, pushEv, { allowTrait, lockOn: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      victim.p = Math.max(0.04, victim.p - (weather === 'ice' ? 0.11 : 0.09));
+      victim.stunUntil = Math.max(victim.stunUntil, t + Math.round(1550 * traitDurScale(victim.trait)));
+      pushSimFrame(victim, t);
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}追踪红导弹！`, tpl: '💣 {a} 发射追踪红导弹，精准把领跑的 {t} 炸飞退后！',
+          badge: '挨炸倒退', icon: '💣', fx: 'bomb', item: '💣', golden,
+        });
+      }
     } else if (item === 'blueshell') {
       const tgt = pickTarget(true);
-      if (!tgt) { triggerItem(actor, 'rocket', t); return; }
-      if (tryShield(tgt, '蓝龟核弹', '🧨')) return;
-      const hitPos = tgt.p;
-      tgt.p = Math.max(0.04, tgt.p - 0.11);
-      tgt.stunUntil = Math.max(tgt.stunUntil, t + Math.round(1900 * traitDurScale(tgt.trait)));
-      pushSimFrame(tgt, t);
-      const splash: number[] = [tgt.dog];
-      for (const o of others) {
-        if (o.dog === tgt.dog) continue;
-        if (Math.abs(o.p - hitPos) <= 0.075 && t >= o.shieldUntil) {
-          o.slowUntil = Math.max(o.slowUntil, t + Math.round(1500 * traitDurScale(o.trait)));
+      if (!tgt) { triggerItem(actor, 'rocket', t, undefined, depth + 1, golden); return; }
+      const def = defendAttack(actor, tgt, '蓝龟核弹', '🧨', t, pushEv, { allowTrait, lockOn: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      const hitPos = victim.p;
+      victim.p = Math.max(0.04, victim.p - (weather === 'ice' ? 0.13 : 0.11));
+      victim.stunUntil = Math.max(victim.stunUntil, t + Math.round(1850 * traitDurScale(victim.trait)));
+      pushSimFrame(victim, t);
+      const splash: number[] = [victim.dog];
+      for (const o of aliveUnfinished()) {
+        if (o.dog === victim.dog || (def === 'hit' && o.dog === actor.dog)) continue;
+        if (Math.abs(o.p - hitPos) <= 0.075 && t >= o.shieldUntil && t >= o.ghostUntil && t >= o.starUntil) {
+          setSlow(o, t + Math.round(1450 * traitDurScale(o.trait)), 0.45);
           splash.push(o.dog);
         }
       }
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: splash,
+          title: `${gTag}蓝龟核弹！`,
+          tpl: splash.length > 1
+            ? '🧨 {a} 召唤蓝龟核弹轰炸头名，气浪把 {t} 全震得人仰马翻！'
+            : '🧨 {a} 召唤蓝龟核弹精准锁头，把领跑的 {t} 当场炸翻退后！',
+          badge: '核弹重击', icon: '🧨', fx: 'bomb', item: '🧨', golden,
+        });
+      }
+    } else if (item === 'tornado') {
+      const top2 = shuffleInPlace(others.slice()).sort((a, b) => b.p - a.p).slice(0, 2);
+      if (!top2.length) return;
+      const hit: number[] = [];
+      for (const o of top2) {
+        const def = defendAttack(actor, o, '反向龙卷风', '🌪️', t, pushEv, { allowTrait, allowReflect: false });
+        if (def === 'hit') {
+          o.p = Math.max(0.04, o.p - 0.08);
+          o.stunUntil = Math.max(o.stunUntil, t + Math.round(1250 * traitDurScale(o.trait)));
+          pushSimFrame(o, t);
+          hit.push(o.dog);
+        }
+      }
+      if (hit.length) {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: hit,
+          title: `${gTag}反向龙卷风！`, tpl: '🌪️ {a} 召唤狂暴龙卷风横扫前排，把 {t} 一起吹退甩晕！',
+          badge: '龙卷吹退', icon: '🌪️', fx: 'tornado', item: '🌪️', golden,
+        });
+      }
+    } else if (item === 'vampire') {
+      const tgt = pickTarget(true);
+      if (!tgt) return;
+      const def = defendAttack(actor, tgt, '速度吸血鬼', '🩸', t, pushEv, { allowTrait });
+      if (def === 'reflect') {
+        setSlow(actor, t + 2100, 0.44);
+        setBoost(tgt, t + 2100, 1.92);
+        return;
+      }
+      if (def === 'blocked') return;
+      setSlow(tgt, t + Math.round(2300 * traitDurScale(tgt.trait)), 0.44);
+      setBoost(actor, t + Math.round(2300 * traitDurScale(actor.trait)), 1.96);
       pushEv({
-        at: t, kind: 'item', actor: actor.dog, targets: splash,
-        title: '蓝龟核弹！',
-        tpl: splash.length > 1
-          ? '🧨 {a} 召唤蓝龟核弹轰炸头名，气浪把 {t} 全震得人仰马翻！'
-          : '🧨 {a} 召唤蓝龟核弹精准锁头，把领跑的 {t} 当场炸翻退后！',
-        badge: '核弹重击', icon: '🧨', fx: 'bomb', item: '🧨',
+        at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+        title: `${gTag}速度吸血鬼！`, tpl: '🩸 {a} 放出速度吸血鬼缠住 {t}，狂吸对方体能自己越跑越快！',
+        badge: '吸血狂飙', icon: '🩸', fx: 'vampire', item: '🩸', golden,
       });
+    } else if (item === 'chain') {
+      const tgt = pickTarget(true);
+      if (!tgt || tgt.p <= actor.p + 0.03) { triggerItem(actor, 'magnet', t, undefined, depth + 1, golden); return; }
+      actor.chainTarget = tgt.dog;
+      actor.chainUntil = t + 2500;
+      setBoost(actor, t + 1600, 1.72);
+      pushEv({
+        at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+        title: `${gTag}命运锁链！`, tpl: '🔗 {a} 甩出红光命运锁链死死栓住领跑的 {t}，强行拖拉并肩狂奔！',
+        badge: '命运绑定', icon: '🔗', fx: 'chain', item: '🔗', golden,
+      });
+    } else if (item === 'ufo') {
+      const tgt = pickTarget(true);
+      if (!tgt || others.length < 1) { triggerItem(actor, 'rocket', t, undefined, depth + 1, golden); return; }
+      const def = defendAttack(actor, tgt, 'UFO 外星绑架', '🛸', t, pushEv, { allowTrait, lockOn: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      const minP = Math.min(...aliveUnfinished().map((x) => x.p));
+      pushSimFrame(victim, t);
+      victim.p = Math.max(0.03, Math.min(victim.p - 0.12, minP - 0.025));
+      victim.stunUntil = Math.max(victim.stunUntil, t + 1100);
+      pushSimFrame(victim, t + 220);
+      syncBoxIdx(victim);
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}UFO 外星绑架！`, tpl: '🛸 {a} 呼叫外星飞碟吊起头名 {t}，直接空运扔回全场倒数第一身后！',
+          badge: '飞碟甩尾', icon: '🛸', fx: 'ufo', item: '🛸', golden,
+        });
+      }
+    } else if (item === 'rewind') {
+      const group = aliveUnfinished();
+      if (group.length < 2 || rewindUsed) { triggerItem(actor, 'rocket', t, undefined, depth + 1, golden); return; }
+      rewindUsed = true;
+      for (const s of group) {
+        pushSimFrame(s, t);
+        const backP = Math.max(0.04, samplePos(s.frames, undefined, Math.max(0, t - 2500)));
+        s.p = Math.min(s.p, backP);
+        pushSimFrame(s, t + 200);
+      }
+      pushEv({
+        at: t, kind: 'item', actor: actor.dog, targets: group.filter((x) => x.dog !== actor.dog).map((x) => x.dog),
+        title: `${gTag}时光倒流！`, tpl: '⏱️ {a} 敲响时光倒流怀表，全场所有选手瞬间回溯到 2.5 秒前的位置！',
+        badge: '时光倒流', icon: '⏱️', fx: 'rewind', item: '⏱️', golden,
+      });
+    } else if (item === 'equalize') {
+      const group = aliveUnfinished();
+      if (group.length < 2 || equalizeUsed) { triggerItem(actor, 'magnet', t, undefined, depth + 1, golden); return; }
+      equalizeUsed = true;
+      const avgP = Math.max(0.08, Math.min(0.88, group.reduce((sum, s) => sum + s.p, 0) / group.length));
+      for (const s of group) {
+        pushSimFrame(s, t);
+        s.p = avgP + (rf() - 0.5) * 0.014;
+        pushSimFrame(s, t + 200);
+        syncBoxIdx(s);
+      }
+      pushEv({
+        at: t, kind: 'item', actor: actor.dog, targets: group.filter((x) => x.dog !== actor.dog).map((x) => x.dog),
+        title: `${gTag}大均贫富！`, tpl: '⚖️ {a} 挥出共产平均尺，强行把全场选手拉齐到同一起跑线肉搏决胜！',
+        badge: '全员拉齐', icon: '⚖️', fx: 'equalize', item: '⚖️', golden,
+      });
+    } else if (item === 'hotpotato') {
+      const tgt = pickTarget(true);
+      if (!tgt || activePotato) { triggerItem(actor, 'missile', t, undefined, depth + 1, golden); return; }
+      const def = defendAttack(actor, tgt, '定时热山芋', '🔥', t, pushEv, { allowTrait });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      activePotato = { holder: victim.dog, from: t, explodeAt: t + 3600, lastPassAt: t };
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}定时热山芋！`, tpl: '🔥 {a} 把一颗 3.6 秒定时炸弹甩到 {t} 头顶！快擦肩甩给别人！',
+          badge: '头顶炸弹', icon: '🔥', fx: 'hotpotato', item: '🔥', golden,
+        });
+      }
+    } else if (item === 'doublebox') {
+      if (depth >= 1) { triggerItem(actor, 'rocket', t, undefined, depth + 1, golden); return; }
+      const subPool: ItemId[] = ['rocket', 'shield', 'mirror', 'missile', 'freeze', 'magnet', 'vampire', 'tornado', 'ghost', 'star', 'bolt', 'banana'];
+      const i1 = subPool[rnd(subPool.length)];
+      let i2 = subPool[rnd(subPool.length)];
+      if (i2 === i1) i2 = subPool[(subPool.indexOf(i1) + 1) % subPool.length];
+      pushEv({
+        at: t, kind: 'item', actor: actor.dog, targets: [],
+        title: `${gTag}盲盒双连爆！`, tpl: `🎭 {a} 触发超级盲盒双连，一口气同时爆出 ${ITEM_ICON[i1]} + ${ITEM_ICON[i2]} 连招！`,
+        badge: '双连爆发', icon: '🎭', fx: 'boost', item: '🎭', golden,
+      });
+      triggerItem(actor, i1, t + 100, undefined, depth + 1, false);
+      triggerItem(actor, i2, t + 200, undefined, depth + 1, false);
     } else if (item === 'bolt') {
       if (!others.length) return;
       const hit: number[] = [];
       for (const o of others) {
+        if (t < o.ghostUntil || t < o.starUntil) continue;
         if (t < o.shieldUntil) { o.shieldUntil = 0; continue; }
-        o.slowUntil = Math.max(o.slowUntil, t + Math.round(2400 * traitDurScale(o.trait)));
+        setSlow(o, t + Math.round(2300 * traitDurScale(o.trait)), 0.45);
         hit.push(o.dog);
       }
       if (!hit.length) {
         pushEv({
           at: t, kind: 'item', actor: actor.dog, targets: [],
-          title: '缩小闪电被挡！', tpl: '🛡️ {a} 释放缩小闪电，结果全被铁锅盾弹开了！',
+          title: '缩小闪电被挡！', tpl: '🛡️ {a} 释放缩小闪电，结果全被护盾和无敌挡开了！',
           badge: '盾挡闪电', icon: '🛡️', fx: 'shield', item: '⚡', shielded: true,
         });
         return;
       }
       pushEv({
         at: t, kind: 'item', actor: actor.dog, targets: hit,
-        title: '缩小闪电！', tpl: '⚡ {a} 发动缩小闪电，把 {t} 全劈成迷你号慢吞吞爬行！',
-        badge: '被劈缩小', icon: '⚡', fx: 'bolt', item: '⚡',
+        title: `${gTag}缩小闪电！`, tpl: '⚡ {a} 发动缩小闪电，把 {t} 全劈成迷你号慢吞吞爬行！',
+        badge: '被劈缩小', icon: '⚡', fx: 'bolt', item: '⚡', golden,
       });
     } else if (item === 'portal') {
       const candidates = others.filter((o) => o.p < 0.94);
       const tgt = forcedTargetDog != null
         ? candidates.find((o) => o.dog === forcedTargetDog) || candidates[0]
         : shuffleInPlace(candidates.slice()).sort((a, b) => Math.abs(b.p - actor.p) - Math.abs(a.p - actor.p))[0];
-      if (!tgt) { triggerItem(actor, 'rocket', t); return; }
-      if (tryShield(tgt, '空间传送门', '🌀')) return;
+      if (!tgt) { triggerItem(actor, 'rocket', t, undefined, depth + 1, golden); return; }
+      const def = defendAttack(actor, tgt, '空间传送门', '🌀', t, pushEv, { allowTrait, allowReflect: false });
+      if (def !== 'hit') return;
       pushSimFrame(actor, t); pushSimFrame(tgt, t);
       const tmp = actor.p; actor.p = tgt.p; tgt.p = tmp;
       pushSimFrame(actor, t + 180); pushSimFrame(tgt, t + 180);
       syncBoxIdx(actor); syncBoxIdx(tgt);
       pushEv({
         at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
-        title: '空间传送门！', tpl: '🌀 {a} 开启空间传送门，刷一声和 {t} 互换了位置！',
-        badge: '位置互换', icon: '🌀', fx: 'swap', item: '🌀',
+        title: `${gTag}空间传送门！`, tpl: '🌀 {a} 开启空间传送门，刷一声和 {t} 互换了位置！',
+        badge: '位置互换', icon: '🌀', fx: 'swap', item: '🌀', golden,
       });
     } else if (item === 'roulette') {
-      const group = aliveUnfinished().filter((o) => o.p < 0.93 && (o.dog === actor.dog || t >= o.shieldUntil));
-      if (group.length < 2) { triggerItem(actor, 'portal', t); return; }
+      const group = aliveUnfinished().filter((o) => o.p < 0.93 && (o.dog === actor.dog || (t >= o.shieldUntil && t >= o.ghostUntil && t >= o.starUntil)));
+      if (group.length < 2) { triggerItem(actor, 'portal', t, undefined, depth + 1, golden); return; }
       rouletteUsed = true;
       const ordered = shuffleInPlace(group.slice()).sort((a, b) => b.p - a.p);
       const oldPs = ordered.map((s) => s.p);
-      // 整体循环错排（原第 1 名变垫底，其余整体前移一档，节目效果拉满）
       const shift = 1 + rnd(Math.max(1, ordered.length - 1));
       for (const s of ordered) pushSimFrame(s, t);
       ordered.forEach((s, idx) => {
@@ -1241,61 +2006,158 @@ function runItemRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): 
       const tgts = ordered.filter((s) => s.dog !== actor.dog).map((s) => s.dog);
       pushEv({
         at: t, kind: 'item', actor: actor.dog, targets: tgts,
-        title: '命运大轮盘！', tpl: '🎲 {a} 摇响命运大轮盘，和 {t} 全员位置乾坤大挪移！',
-        badge: '位置洗牌', icon: '🎲', fx: 'shuffle', item: '🎲',
+        title: `${gTag}命运大轮盘！`, tpl: '🎲 {a} 摇响命运大轮盘，和 {t} 全员位置乾坤大挪移！',
+        badge: '位置洗牌', icon: '🎲', fx: 'shuffle', item: '🎲', golden,
       });
     } else if (item === 'freeze') {
       const tgt = pickTarget(true);
       if (!tgt) return;
-      if (tryShield(tgt, '急冻冰块', '🧊')) return;
-      tgt.stunUntil = Math.max(tgt.stunUntil, t + Math.round(2000 * traitDurScale(tgt.trait)));
-      pushEv({
-        at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
-        title: '急冻冰块！', tpl: '🧊 {a} 扔出急冻冰块，把 {t} 冻成冰雕动弹不得！',
-        badge: '冻成冰雕', icon: '🧊', fx: 'freeze', item: '🧊',
-      });
+      const def = defendAttack(actor, tgt, '急冻冰块', '🧊', t, pushEv, { allowTrait, edible: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      victim.stunUntil = Math.max(victim.stunUntil, t + Math.round(1950 * traitDurScale(victim.trait)));
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}急冻冰块！`, tpl: '🧊 {a} 扔出急冻冰块，把 {t} 冻成冰雕动弹不得！',
+          badge: '冻成冰雕', icon: '🧊', fx: 'freeze', item: '🧊', golden,
+        });
+      }
     } else if (item === 'magnet') {
       const tgt = pickTarget(true);
-      actor.boostUntil = Math.max(actor.boostUntil, t + Math.round(2000 * traitDurScale(actor.trait)));
-      if (tgt && t >= tgt.shieldUntil) tgt.slowUntil = Math.max(tgt.slowUntil, t + Math.round(1400 * traitDurScale(tgt.trait)));
+      setBoost(actor, t + Math.round(2000 * traitDurScale(actor.trait)), 1.94);
+      if (tgt && t >= tgt.shieldUntil && t >= tgt.ghostUntil && t >= tgt.starUntil) {
+        setSlow(tgt, t + Math.round(1350 * traitDurScale(tgt.trait)), 0.48);
+      }
       pushEv({
         at: t, kind: 'item', actor: actor.dog, targets: tgt ? [tgt.dog] : [],
-        title: '超级吸铁石！', tpl: tgt ? '🧲 {a} 掏出超级吸铁石，吸住前方的 {t} 疯狂拉近！' : '🧲 {a} 掏出超级吸铁石，一路磁力喷射狂飙！',
-        badge: '磁力反超', icon: '🧲', fx: 'magnet', item: '🧲',
+        title: `${gTag}超级吸铁石！`, tpl: tgt ? '🧲 {a} 掏出超级吸铁石，吸住前方的 {t} 疯狂拉近！' : '🧲 {a} 掏出超级吸铁石，一路磁力喷射狂飙！',
+        badge: '磁力反超', icon: '🧲', fx: 'magnet', item: '🧲', golden,
       });
     } else if (item === 'mushroom') {
       const tgt = pickTarget(true);
       if (!tgt) return;
-      if (tryShield(tgt, '反向毒蘑菇', '🍄')) return;
-      tgt.reverseUntil = Math.max(tgt.reverseUntil, t + Math.round(1850 * traitDurScale(tgt.trait)));
-      pushEv({
-        at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
-        title: '反向毒蘑菇！', tpl: '🍄 {a} 给 {t} 喂了反向毒蘑菇，害它晕头转向往回狂跑！',
-        badge: '中毒倒跑', icon: '🍄', fx: 'reverse', item: '🍄',
-      });
+      const def = defendAttack(actor, tgt, '反向毒蘑菇', '🍄', t, pushEv, { allowTrait, edible: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      victim.reverseUntil = Math.max(victim.reverseUntil, t + Math.round(1800 * traitDurScale(victim.trait)));
+      if (def === 'hit') {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}反向毒蘑菇！`, tpl: '🍄 {a} 给 {t} 喂了反向毒蘑菇，害它晕头转向往回狂跑！',
+          badge: '中毒倒跑', icon: '🍄', fx: 'reverse', item: '🍄', golden,
+        });
+      }
     } else if (item === 'blackhole') {
       const tgt = pickTarget(false);
-      if (!tgt || aliveAll().length <= 1) { triggerItem(actor, 'rocket', t); return; }
+      if (!tgt || aliveAll().length <= 1) { triggerItem(actor, 'rocket', t, undefined, depth + 1, golden); return; }
       blackholeUsed = true;
-      if (tryShield(tgt, '终极黑洞', '🕳️')) return;
-      tgt.eliminated = true;
-      pushSimFrame(tgt, t);
-      pushEv({
-        at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
-        title: '终极黑洞！', tpl: '🕳️ {a} 召唤出终极黑洞，一口把 {t} 吸进异次元彻底没了！',
-        badge: '吸入黑洞', icon: '🕳️', fx: 'drop', item: '🕳️', out: true,
-      });
+      const def = defendAttack(actor, tgt, '终极黑洞', '🕳️', t, pushEv, { allowTrait, lockOn: true });
+      const victim = def === 'reflect' ? actor : def === 'hit' ? tgt : null;
+      if (!victim) return;
+      victim.eliminated = true;
+      pushSimFrame(victim, t);
+      if (def === 'reflect') {
+        pushEv({
+          at: t, kind: 'item', actor: tgt.dog, targets: [actor.dog],
+          title: '黑洞被弹反！', tpl: '🪞 {a} 的反射魔镜把终极黑洞弹了回去，{t} 惨被自己的黑洞吸没了！',
+          badge: '反吸进洞', icon: '🕳️', fx: 'drop', item: '🕳️', out: true,
+        });
+      } else {
+        pushEv({
+          at: t, kind: 'item', actor: actor.dog, targets: [tgt.dog],
+          title: `${gTag}终极黑洞！`, tpl: '🕳️ {a} 召唤出终极黑洞，一口把 {t} 吸进异次元彻底没了！',
+          badge: '吸入黑洞', icon: '🕳️', fx: 'drop', item: '🕳️', out: true, golden,
+        });
+      }
     }
   };
 
   let finalT = 0;
-  for (let step = 1; step <= 450; step++) {
+  for (let step = 1; step <= 480; step++) {
     const t = step * DT;
     finalT = t;
     const active = aliveUnfinished();
     if (!active.length) break;
 
-    stepPhysics(states, step, t, DT);
+    stepPhysics(states, step, t, DT, weather, activePotato ? activePotato.holder : -1);
+
+    const leadP = Math.max(...active.map((s) => s.p));
+    if (!rigEvent && !weatherFired && leadP >= 0.44 && active.length >= 2) {
+      weatherFired = true;
+      triggerWeatherEvent(weather, states, t, pushEv, allowTrait);
+    }
+
+    tickTraitSkills(states, t, pushEv, allowTrait, traps);
+
+    for (const tr of traps) {
+      if (tr.hitAt) continue;
+      const runner = states.find((s) => s.dog === tr.dog && !s.eliminated && !s.finAt);
+      if (!runner) continue;
+      if (runner.p >= tr.p - 0.015 && runner.p <= tr.p + 0.03) {
+        tr.hitAt = t;
+        const owner = states.find((s) => s.dog === tr.owner) || null;
+        if (t < runner.bossWaveUntil) {
+          tr.broken = true;
+          pushEv({
+            at: t, kind: 'trait', actor: runner.dog, targets: [],
+            title: '霸王踩碎陷阱！', tpl: `🔥 【霸王震波】{a} 仗着重装红焰，一脚把路上的${tr.kind === 'icemine' ? '冰霜地雷' : '香蕉皮'}踩成渣！`,
+            badge: '踩碎陷阱', icon: '🔥', fx: 'trait', trait: 'boss',
+          });
+          continue;
+        }
+        const what = tr.kind === 'icemine' ? '冰霜地雷' : '香蕉皮陷阱';
+        const icon = tr.kind === 'icemine' ? '❄️' : '🍌';
+        const def = defendAttack(owner, runner, what, icon, t, pushEv, { allowTrait, edible: true, allowReflect: false });
+        if (def !== 'hit') {
+          tr.broken = true;
+          continue;
+        }
+        runner.stunUntil = Math.max(runner.stunUntil, t + Math.round((tr.kind === 'icemine' ? 1850 : 1550) * traitDurScale(runner.trait)));
+        pushEv({
+          at: t, kind: 'item', actor: runner.dog, targets: [runner.dog],
+          title: tr.kind === 'icemine' ? '踩中冰霜地雷！' : '一脚踩中香蕉皮！',
+          tpl: tr.kind === 'icemine'
+            ? '❄️ {a} 一头冲进冰霜地雷阵，咔嚓一声原地冻成大冰坨！'
+            : '🍌 {a} 一脚踩上赛道香蕉皮，原地转体三周半打滑！',
+          badge: tr.kind === 'icemine' ? '踩雷冰封' : '踩蕉打滑',
+          icon, fx: tr.kind === 'icemine' ? 'freeze' : 'stumble', item: icon,
+        });
+      }
+    }
+
+    if (activePotato) {
+      const holder = states.find((s) => s.dog === activePotato!.holder);
+      if (!holder || holder.eliminated || holder.finAt) {
+        bombLog.push({ holder: activePotato.holder, from: activePotato.from, to: t, explodeAt: activePotato.explodeAt, exploded: false, kind: 'item' });
+        activePotato = null;
+      } else if (t >= activePotato.explodeAt) {
+        bombLog.push({ holder: holder.dog, from: activePotato.from, to: t, explodeAt: activePotato.explodeAt, exploded: true, kind: 'item' });
+        activePotato = null;
+        const def = defendAttack(null, holder, '定时热山芋爆炸', '🔥', t, pushEv, { allowTrait, allowReflect: false });
+        if (def === 'hit') {
+          holder.p = Math.max(0.04, holder.p - 0.13);
+          holder.stunUntil = Math.max(holder.stunUntil, t + 1650);
+          pushSimFrame(holder, t);
+          pushEv({
+            at: t, kind: 'item', actor: holder.dog, targets: [holder.dog],
+            title: '热山芋爆炸！', tpl: '💥 倒计时归零！定时热山芋在 {a} 头顶轰然炸裂，炸飞倒退一大截！',
+            badge: '热芋炸飞', icon: '💣', fx: 'bomb', item: '🔥',
+          });
+        }
+      } else if (t - activePotato.lastPassAt >= 550) {
+        const touch = active.find((o) => o.dog !== holder.dog && Math.abs(o.p - holder.p) <= 0.028);
+        if (touch) {
+          bombLog.push({ holder: holder.dog, from: activePotato.from, to: t, explodeAt: activePotato.explodeAt, exploded: false, kind: 'item' });
+          activePotato = { holder: touch.dog, from: t, explodeAt: activePotato.explodeAt, lastPassAt: t };
+          pushEv({
+            at: t, kind: 'item', actor: holder.dog, targets: [touch.dog],
+            title: '极限甩锅！', tpl: '🔥 {a} 擦肩一巴掌把冒烟热山芋甩给了 {t}！倒计时还在走！',
+            badge: '接过热芋', icon: '🔥', fx: 'hotpotato', item: '🔥',
+          });
+        }
+      }
+    }
 
     const hitters = states.filter((s) => !s.eliminated && !s.finAt && s.nextBox < ITEM_BOX_POS.length && s.p >= ITEM_BOX_POS[s.nextBox]);
     shuffleInPlace(hitters);
@@ -1306,23 +2168,38 @@ function runItemRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): 
         rigConsumed = true;
         const itemId = (rigEvent.item as ItemId) || 'rocket';
         if (box) { box.at = t; box.item = ITEM_ICON[itemId] || '🎁'; }
-        triggerItem(s, itemId, t, rigEvent.target);
+        triggerItem(s, itemId, t, rigEvent.target, 0, !!box?.golden);
         lastMajorAt = t;
         continue;
       }
-      const gap = bi >= ITEM_BOX_POS.length - 1 ? 850 : 1350;
-      if (events.length < 10 && t - lastMajorAt >= gap) {
-        const itemId = pickWeightedItem(rankOf(s), aliveAll().length, t, s.p, s.trait);
+      let isGolden = !!box?.golden;
+      if (!rigEvent && !isGolden && s.trait === 'lucky' && !s.skillUsed && bi >= 1 && rf() < 0.28) {
+        s.skillUsed = true;
+        isGolden = true;
+        if (box) box.golden = true;
+        pushEv({
+          at: t, kind: 'trait', actor: s.dog, targets: [],
+          title: '特性·欧皇金箱！', tpl: '🍀 【欧皇附体】{a} 摸箱闪出刺眼金光，普通问号箱直接暴击升级为💎超级黄金盲盒！',
+          badge: '欧皇金箱', icon: '🍀', fx: 'trait', trait: 'lucky', golden: true,
+        });
+      }
+      const gap = weather === 'neon' ? 500 : (bi >= ITEM_BOX_POS.length - 1 ? 550 : 750);
+      if (events.length < 18 && t - lastMajorAt >= gap) {
+        const itemId = pickWeightedItem(rankOf(s), aliveAll().length, t, s.p, s.trait, isGolden);
         if (box) { box.at = t; box.item = ITEM_ICON[itemId]; }
-        triggerItem(s, itemId, t);
+        triggerItem(s, itemId, t, undefined, 0, isGolden);
         lastMajorAt = t;
       } else {
-        s.boostUntil = Math.max(s.boostUntil, t + Math.round(900 * traitDurScale(s.trait)));
+        setBoost(s, t + Math.round(950 * traitDurScale(s.trait)), 1.68);
         if (box) { box.at = t; box.item = '✨'; }
       }
     }
 
     if (aliveUnfinished().length === 0) break;
+  }
+
+  if (activePotato) {
+    bombLog.push({ holder: activePotato.holder, from: activePotato.from, to: finalT, explodeAt: activePotato.explodeAt, exploded: false, kind: 'item' });
   }
 
   for (const s of states) {
@@ -1348,42 +2225,47 @@ function runItemRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): 
     plan[s.dog] = trackToPlan(s.frames, s.finAt || endMs);
   }
   const swept = survivors.length === 1 && fallen.length > 0;
-  return { order, plan, tracks, boxes, events, endMs, voided: false, swept };
+  return {
+    order, plan, tracks, boxes, events, endMs, voided: false, swept, weather,
+    ...(traps.length ? { traps } : {}),
+    ...(bombLog.length ? { bombLog } : {}),
+  };
 }
 
 type ClassicAct = {
   atP: number;
-  mode: 'mid' | 'finale' | 'vanish' | 'ko' | 'sweep' | 'void';
+  mode: 'mid' | 'group' | 'finale' | 'vanish' | 'ko' | 'sweep' | 'void';
   forcedKind?: ClassicKind;
   actor?: number;
   target?: number;
 };
 
 /**
- * 经典赛多幕物理导演引擎：18~22s 四幕连环反转（起步抢位 → 中盘拉锯 → 高潮变数 → 终局绝杀）。
- * 智能导演仅按实时排位选人、同分随机洗牌，对所有动物严格对称公平。
+ * 经典赛多幕物理导演引擎（大幅扩容版）：
+ * 6 大随机赛场天气 + 起步抢位 + 天气奇观 + 中盘群戏（抱腿拖下水/绝境反杀/观众扔骨头/障碍跨栏）
+ * + 私宠专属主动/被动特性觉醒 + 终局死斗冲刺！严格对称公平。
  */
 function runClassicSim(
   dogs: number[],
   acts: ClassicAct[],
   owners?: RaceOwners,
+  opts: { weather?: RaceWeatherId; enableExtras?: boolean } = {},
 ): PlanResult {
   const DT = 100;
-  const states: SimDog[] = dogs.map((d) => ({
-    dog: d, trait: traitOf(d, owners), p: 0,
-    baseV: 0.0046 + rf() * 0.0005,
-    pace: 0.92 + rf() * 0.16,
-    paceAt: 8 + rnd(8),
-    boostUntil: 0, slowUntil: 0, stunUntil: 0, reverseUntil: 0, shieldUntil: 0,
-    frenzy: false, eliminated: false, finAt: 0, nextBox: 0, frames: [[0, 0]],
-  }));
+  const weather = opts.weather ?? 'sunny';
+  const enableExtras = opts.enableExtras === true;
+  const states: SimDog[] = dogs.map((d) => makeSimDog(d, 0.0046 + rf() * 0.0005, owners));
   const byDog = new Map<number, SimDog>(states.map((s) => [s.dog, s]));
   const fired = new Set<number>();
   const usedPairs = new Set<string>();
   const events: RaceEvent[] = [];
   let voidedAt: number | null = null;
   let lastEvAt = -9999;
+  let weatherFired = false;
 
+  const pushEv: PushEvFn = (ev) => {
+    events.push({ ...ev, text: fillTpl(ev.tpl, ev.actor, ev.targets, owners) });
+  };
   const aliveUnfinished = () => states.filter((s) => !s.eliminated && !s.finAt);
   const aliveAll = () => states.filter((s) => !s.eliminated);
   const rankedActive = () => shuffleInPlace(aliveUnfinished()).sort((a, b) => b.p - a.p);
@@ -1396,29 +2278,42 @@ function runClassicSim(
 
   const applyClassicEvent = (kind: ClassicKind, actor: SimDog, tgt: SimDog | undefined, t: number): boolean => {
     if (kind === 'boost') {
-      actor.boostUntil = Math.max(actor.boostUntil, t + Math.round(2100 * traitDurScale(actor.trait)));
+      setBoost(actor, t + Math.round(2100 * traitDurScale(actor.trait)), 1.94);
       const info = dogDrama(actor.dog, 'boost', [], owners);
       events.push({ at: t, kind: 'boost', actor: actor.dog, targets: [], ...info });
       usedPairs.add(`${actor.dog}:boost`);
       return true;
     }
     if (kind === 'stumble') {
-      actor.stunUntil = Math.max(actor.stunUntil, t + Math.round(1700 * traitDurScale(actor.trait)));
+      if (enableExtras) {
+        const def = defendAttack(null, actor, '意外绊倒', '💫', t, pushEv, { allowTrait: true, edible: true, allowReflect: false });
+        if (def !== 'hit') return true;
+      }
+      actor.stunUntil = Math.max(actor.stunUntil, t + Math.round(1650 * traitDurScale(actor.trait)));
       const info = dogDrama(actor.dog, 'stumble', [], owners);
       events.push({ at: t, kind: 'stumble', actor: actor.dog, targets: [], ...info });
       usedPairs.add(`${actor.dog}:stumble`);
       return true;
     }
     if (kind === 'clash' && tgt && !tgt.eliminated && !tgt.finAt && tgt.dog !== actor.dog) {
-      tgt.stunUntil = Math.max(tgt.stunUntil, t + Math.round(1650 * traitDurScale(tgt.trait)));
-      actor.boostUntil = Math.max(actor.boostUntil, t + Math.round(1200 * traitDurScale(actor.trait)));
+      const def = enableExtras
+        ? defendAttack(actor, tgt, '贴身暗算', '💥', t, pushEv, { allowTrait: true, allowReflect: false })
+        : 'hit';
+      if (def === 'hit') {
+        tgt.stunUntil = Math.max(tgt.stunUntil, t + Math.round(1600 * traitDurScale(tgt.trait)));
+      }
+      setBoost(actor, t + Math.round(1250 * traitDurScale(actor.trait)), 1.85);
       const info = dogDrama(actor.dog, 'clash', [tgt.dog], owners);
       events.push({ at: t, kind: 'clash', actor: actor.dog, targets: [tgt.dog], ...info });
       usedPairs.add(`${actor.dog}:clash`);
       return true;
     }
     if (kind === 'reverse') {
-      actor.reverseUntil = Math.max(actor.reverseUntil, t + Math.round(1650 * traitDurScale(actor.trait)));
+      if (enableExtras) {
+        const def = defendAttack(null, actor, '迷糊倒跑', '↩️', t, pushEv, { allowTrait: true, allowReflect: false });
+        if (def !== 'hit') return true;
+      }
+      actor.reverseUntil = Math.max(actor.reverseUntil, t + Math.round(1600 * traitDurScale(actor.trait)));
       pushSimFrame(actor, t);
       const info = dogDrama(actor.dog, 'reverse', [], owners);
       events.push({ at: t, kind: 'reverse', actor: actor.dog, targets: [], ...info });
@@ -1453,9 +2348,7 @@ function runClassicSim(
       if (!others.length) return false;
       for (const o of others) { o.eliminated = true; o.finAt = 0; pushSimFrame(o, t); }
       actor.frenzy = true;
-      actor.stunUntil = 0;
-      actor.reverseUntil = 0;
-      actor.slowUntil = 0;
+      actor.stunUntil = 0; actor.reverseUntil = 0; actor.slowUntil = 0;
       const info = dogDrama(actor.dog, 'sweep', others.map((o) => o.dog), owners);
       events.push({ at: t, kind: 'sweep', actor: actor.dog, targets: others.map((o) => o.dog), ...info, out: true });
       return true;
@@ -1470,30 +2363,94 @@ function runClassicSim(
     return false;
   };
 
+  /** 经典赛全新多人连环群戏：抱腿拖下水 / 绝境反杀弹射 / 观众扔大肉骨头 / 半路杀出跨栏。 */
+  const applyGroupChaos = (cur: SimDog[], t: number): boolean => {
+    if (cur.length < 2) return false;
+    const roll = rf();
+    if (cur.length >= 3 && roll < 0.32) {
+      const lead = cur[0], second = cur[1], darkHorse = cur[cur.length - 1];
+      lead.stunUntil = Math.max(lead.stunUntil, t + 1350);
+      second.stunUntil = Math.max(second.stunUntil, t + 1250);
+      setBoost(darkHorse, t + 1950, 1.98);
+      pushEv({
+        at: t, kind: 'clash', actor: second.dog, targets: [lead.dog, darkHorse.dog],
+        title: '抱腿拖下水！',
+        tpl: '🤝 {a} 眼看追不上死死抱住头名大腿滚成一团，后排选手渔翁得利笑纳大礼反超！',
+        badge: '抱腿混战', icon: '💫', fx: 'stumble',
+      });
+      return true;
+    }
+    if (roll < 0.62) {
+      const tail = cur[cur.length - 1], lead = cur[0];
+      setBoost(tail, t + 2100, 2.08);
+      setSlow(lead, t + 1200, 0.62);
+      pushEv({
+        at: t, kind: 'boost', actor: tail.dog, targets: [lead.dog],
+        title: '绝境反杀弹射！',
+        tpl: '🔥 {a} 绝境爆发蹬墙弹射起飞，瞬间狂追领跑的 {t} 掀起绝地反杀！',
+        badge: '绝境反杀', icon: '🔥', fx: 'boost',
+      });
+      return true;
+    }
+    if (roll < 0.84) {
+      const lucky = cur[rnd(cur.length)];
+      const others = cur.filter((x) => x.dog !== lucky.dog);
+      const distracted = others[rnd(others.length)];
+      setBoost(lucky, t + 1700, 1.88);
+      if (distracted) distracted.reverseUntil = Math.max(distracted.reverseUntil, t + 1150);
+      pushEv({
+        at: t, kind: 'clash', actor: lucky.dog, targets: distracted ? [distracted.dog] : [],
+        title: '观众扔大肉骨头！',
+        tpl: '🦴 观众席突然扔进一根特大烤骨头！{t} 嘴馋掉头去抢，{a} 趁机一路狂飙！',
+        badge: '场外骚乱', icon: '🦴', fx: 'reverse',
+      });
+      return true;
+    }
+    const lead = cur[0], chaser = cur[cur.length - 1];
+    lead.p = Math.max(0.04, lead.p - 0.055);
+    lead.stunUntil = Math.max(lead.stunUntil, t + 1100);
+    pushSimFrame(lead, t);
+    setBoost(chaser, t + 1500, 1.82);
+    pushEv({
+      at: t, kind: 'stumble', actor: lead.dog, targets: [chaser.dog],
+      title: '半路杀出跨栏！',
+      tpl: '🚧 赛道突然升起跨栏障碍，领跑的 {a} 急刹撞栏，后方 {t} 凌空飞跃顺势反超！',
+      badge: '撞上障碍', icon: '🚧', fx: 'stumble',
+    });
+    return true;
+  };
+
   let finalT = 0;
-  for (let step = 1; step <= 420; step++) {
+  for (let step = 1; step <= 440; step++) {
     const t = step * DT;
     finalT = t;
     const active = aliveUnfinished();
     if (!active.length || voidedAt != null) break;
 
-    stepPhysics(states, step, t, DT);
+    stepPhysics(states, step, t, DT, weather);
 
     const ranked = rankedActive();
     if (!ranked.length) break;
     const leadP = ranked[0].p;
 
+    if (enableExtras && !weatherFired && leadP >= 0.34 && ranked.length >= 2) {
+      weatherFired = true;
+      triggerWeatherEvent(weather, states, t, pushEv, true);
+      lastEvAt = t;
+    }
+    if (enableExtras) {
+      tickTraitSkills(states, t, pushEv, true);
+    }
+
     for (let i = 0; i < acts.length; i++) {
       if (fired.has(i) || voidedAt != null) continue;
       const act = acts[i];
       if (leadP < act.atP) continue;
-      // 非强制单测事件时，保持至少 2.4 秒的呼吸间距，让观众看清每一波反转
-      if (act.actor == null && lastEvAt > 0 && t - lastEvAt < 2400) continue;
+      if (act.actor == null && lastEvAt > 0 && t - lastEvAt < 1300) continue;
 
       const cur = rankedActive();
       if (!cur.length) break;
 
-      // 1) 强制单测指定事件（rigEvent）
       if (act.forcedKind) {
         const actor = act.actor != null ? byDog.get(act.actor) : cur[rnd(cur.length)];
         if (!actor || actor.eliminated || actor.finAt) { fired.add(i); continue; }
@@ -1506,7 +2463,6 @@ function runClassicSim(
         continue;
       }
 
-      // 2) 常规多幕动态导演（只看实时排位，严格对称公平）
       fired.add(i);
       if (act.mode === 'void') {
         const actor = cur[rnd(cur.length)];
@@ -1534,15 +2490,18 @@ function runClassicSim(
         }
         continue;
       }
+      if (act.mode === 'group') {
+        if (applyGroupChaos(cur, t)) lastEvAt = t;
+        continue;
+      }
 
-      // 中盘 / 终局反转事件（mid / finale）
       if (cur.length < 2) continue;
       const isFinale = act.mode === 'finale';
       const midPool: [ClassicKind, number][] = isFinale
-        ? [['boost', 28], ['stumble', 22], ['swap', 22], ['clash', 16], ['reverse', 12]]
+        ? [['boost', 28], ['stumble', 20], ['swap', 24], ['clash', 16], ['reverse', 12]]
         : act.atP < 0.30
-          ? [['boost', 30], ['stumble', 26], ['clash', 26], ['reverse', 18]]
-          : [['swap', 26], ['reverse', 22], ['clash', 20], ['boost', 18], ['stumble', 14]];
+          ? [['boost', 30], ['stumble', 24], ['clash', 28], ['reverse', 18]]
+          : [['swap', 26], ['reverse', 22], ['clash', 22], ['boost', 18], ['stumble', 12]];
       const kind = midPool[weighted(midPool.map((x) => x[1]))][0];
 
       const half = Math.max(1, Math.ceil(cur.length / 2));
@@ -1552,21 +2511,16 @@ function runClassicSim(
       let actor: SimDog;
       let tgt: SimDog | undefined;
       if (kind === 'boost') {
-        // 优先让中后段落后者暴走追击（约 80% 落后方，20% 任意制造悬念）
         actor = pickActorFrom(rf() < 0.80 ? back : cur, kind);
       } else if (kind === 'stumble' || kind === 'reverse') {
-        // 优先让领跑方踩坑或迷糊倒跑（约 78% 领跑方）
         actor = pickActorFrom(rf() < 0.78 ? front : cur, kind);
       } else if (kind === 'swap') {
-        // 后排挑 1 只直接和领跑者互换位置！
         const swapBack = cur.slice(1);
         actor = pickActorFrom(swapBack.length ? swapBack : cur, kind);
         tgt = cur[0].dog !== actor.dog ? cur[0] : cur[cur.length - 1];
       } else {
-        // clash：后方追兵暗算领跑，或领跑阴紧追者
         if (rf() < 0.72) {
-          const chasers = cur.slice(1);
-          actor = pickActorFrom(chasers, 'clash');
+          actor = pickActorFrom(cur.slice(1), 'clash');
           tgt = cur[0];
         } else {
           actor = cur[0];
@@ -1587,7 +2541,7 @@ function runClassicSim(
       tracks[s.dog] = s.frames;
       plan[s.dog] = trackToPlan(s.frames, endMs);
     }
-    return { order: [], plan, tracks, boxes: [], events, endMs, voided: true, swept: false };
+    return { order: [], plan, tracks, boxes: [], events, endMs, voided: true, swept: false, weather };
   }
 
   for (const s of states) {
@@ -1612,12 +2566,307 @@ function runClassicSim(
     plan[s.dog] = trackToPlan(s.frames, s.finAt || endMs);
   }
   const swept = survivors.length === 1 && fallen.length > 0;
-  return { order, plan, tracks, boxes: [], events, endMs, voided: false, swept };
+  return { order, plan, tracks, boxes: [], events, endMs, voided: false, swept, weather };
+}
+
+/* —— 新模式 1：☠️ 绝命大逃杀（血红死神线末位处决 / 2人岩浆墙追猎，吃鸡冠军独吞 100% 奖池） —— */
+function runRoyaleRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): PlanResult {
+  const DT = 100;
+  const weather = pickWeather(rigEvent);
+  const states: SimDog[] = dogs.map((d) => makeSimDog(d, 0.0044 + rf() * 0.0005, owners));
+  const events: RaceEvent[] = [];
+  const pushEv: PushEvFn = (ev) => {
+    events.push({ ...ev, text: fillTpl(ev.tpl, ev.actor, ev.targets, owners) });
+  };
+
+  const gatePs = dogs.length === 3 ? [0.50] : dogs.length === 4 ? [0.36, 0.68] : dogs.length >= 5 ? [0.28, 0.54, 0.76] : [];
+  const gates: RaceKillGate[] = gatePs.map((p) => ({ p, warnAt: 0, at: 0, victim: -1 }));
+  const isLavaDuel = dogs.length === 2;
+  const lavaFrames: [number, number][] = isLavaDuel ? [[0, 0]] : [];
+  let lavaP = 0;
+
+  let weatherFired = false;
+  let lastDramaAt = -9999;
+  const dramaPoints = [0.20, 0.44, 0.64, 0.84];
+  const dramaDone = new Set<number>();
+  const aliveUnfinished = () => states.filter((s) => !s.eliminated && !s.finAt);
+
+  let finalT = 0;
+  for (let step = 1; step <= 460; step++) {
+    const t = step * DT;
+    finalT = t;
+    const active = aliveUnfinished();
+    if (!active.length) break;
+
+    stepPhysics(states, step, t, DT, weather, -1, true);
+    tickTraitSkills(states, t, pushEv, true);
+
+    const ranked = shuffleInPlace(aliveUnfinished()).sort((a, b) => b.p - a.p);
+    if (!ranked.length) break;
+    const leadP = ranked[0].p;
+
+    if (!weatherFired && leadP >= 0.38 && ranked.length >= 2) {
+      weatherFired = true;
+      triggerWeatherEvent(weather, states, t, pushEv, true);
+      lastDramaAt = t;
+    }
+
+    for (const g of gates) {
+      if (g.victim >= 0) continue;
+      if (ranked.length <= 2) continue;
+      const secondLast = ranked[ranked.length - 2];
+      if (!g.warnAt && secondLast.p >= g.p - 0.08) {
+        g.warnAt = t;
+        const danger = ranked[ranked.length - 1];
+        pushEv({
+          at: t, kind: 'royale', actor: danger.dog, targets: [danger.dog],
+          title: `死神线 ${Math.round(g.p * 100)}% 警报！`,
+          tpl: '⚠️ 【大逃杀警报】血红死神线即将落下！垫底的 {a} 危在旦夕拼命狂追！',
+          badge: '垫底危急', icon: '🚨', fx: 'bolt',
+        });
+      }
+      if (secondLast.p >= g.p || leadP >= g.p + 0.14) {
+        const victim = ranked[ranked.length - 1];
+        g.at = t;
+        g.victim = victim.dog;
+        victim.eliminated = true;
+        pushSimFrame(victim, t);
+        const remain = aliveUnfinished().length;
+        pushEv({
+          at: t, kind: 'royale', actor: victim.dog, targets: [victim.dog],
+          title: `死神收割 · 剩 ${remain} 人！`,
+          tpl: `☠️ 【末位处决】${Math.round(g.p * 100)}% 血红死神线轰然劈下！垫底的 {a} 当场被死神激光蒸发淘汰！`,
+          badge: '末位处决', icon: '☠️', fx: 'eaten', out: true,
+        });
+        lastDramaAt = t;
+      }
+    }
+
+    if (isLavaDuel && ranked.length >= 2) {
+      if (t >= 2000) {
+        const vLava = 0.0038 + (t / 1000) * 0.00012;
+        lavaP = Math.min(0.95, Math.max(lavaP + vLava, ranked[ranked.length - 1].p - 0.16));
+      }
+      if (step % 3 === 0) lavaFrames.push([t, Number(lavaP.toFixed(4))]);
+      const tail = ranked[ranked.length - 1];
+      if (t >= 4500 && tail.p <= lavaP + 0.005) {
+        tail.eliminated = true;
+        pushSimFrame(tail, t);
+        const winner = ranked[0];
+        winner.frenzy = true;
+        pushEv({
+          at: t, kind: 'royale', actor: tail.dog, targets: [tail.dog],
+          title: '岩浆吞噬淘汰！',
+          tpl: '🌋 【死神岩浆】滚烫岩浆激光墙瞬间追上，{a} 被吞噬蒸发！幸存者直接吃鸡！',
+          badge: '岩浆吞没', icon: '🌋', fx: 'eaten', out: true,
+        });
+        break;
+      }
+    }
+
+    for (let di = 0; di < dramaPoints.length; di++) {
+      if (dramaDone.has(di) || leadP < dramaPoints[di] || t - lastDramaAt < 1500) continue;
+      dramaDone.add(di);
+      if (ranked.length < 2) continue;
+      const tail = ranked[ranked.length - 1], lead = ranked[0];
+      const r = rf();
+      if (r < 0.38) {
+        setBoost(tail, t + 1950, 2.02);
+        pushEv({
+          at: t, kind: 'boost', actor: tail.dog, targets: [],
+          title: '求生欲爆棚！', tpl: '🔥 {a} 眼看要垫底，求生欲彻底爆发疯狗般狂飙超车！',
+          badge: '求生冲刺', icon: '🔥', fx: 'boost',
+        });
+      } else if (r < 0.68) {
+        const attacker = ranked[ranked.length - 1], tgt = ranked[Math.max(0, ranked.length - 2)];
+        const def = defendAttack(attacker, tgt, '拼命拉扯', '💥', t, pushEv, { allowTrait: true, allowReflect: false });
+        if (def === 'hit') tgt.stunUntil = Math.max(tgt.stunUntil, t + 1250);
+        setBoost(attacker, t + 1250, 1.72);
+        pushEv({
+          at: t, kind: 'clash', actor: attacker.dog, targets: [tgt.dog],
+          title: '生死拉扯！', tpl: '💥 为了躲开死神线，{a} 拼命扯住 {t} 的尾巴趁机反超！',
+          badge: '生死拉扯', icon: '💥', fx: 'stumble',
+        });
+      } else {
+        pushSimFrame(tail, t); pushSimFrame(lead, t);
+        const tmp = tail.p; tail.p = lead.p; lead.p = tmp;
+        pushSimFrame(tail, t + 180); pushSimFrame(lead, t + 180);
+        pushEv({
+          at: t, kind: 'swap', actor: tail.dog, targets: [lead.dog],
+          title: '生死乾坤换位！', tpl: '🌀 {a} 绝境触发换位奇迹，瞬间和头名 {t} 互换生死位置！',
+          badge: '生死换位', icon: '🌀', fx: 'swap',
+        });
+      }
+      lastDramaAt = t;
+    }
+
+    if (aliveUnfinished().length === 0) break;
+  }
+
+  if (isLavaDuel) lavaFrames.push([finalT, Number(lavaP.toFixed(4))]);
+  for (const s of states) {
+    if (!s.eliminated && !s.finAt) {
+      s.p = 1;
+      s.finAt = finalT + 200;
+      pushSimFrame(s, s.finAt);
+    }
+  }
+  const survivors = shuffleInPlace(states.filter((s) => !s.eliminated)).sort((a, b) => a.finAt - b.finAt);
+  const fallen = states.filter((s) => s.eliminated);
+  const order = [...survivors.map((s) => s.dog), ...fallen.map((s) => s.dog)];
+  const endMs = Math.max(
+    ...survivors.map((s) => s.finAt),
+    ...(events.length ? [events[events.length - 1].at + 1600] : [0]),
+    3000,
+  );
+  const tracks: Record<number, [number, number][]> = {};
+  const plan: Record<number, number[]> = {};
+  for (const s of states) {
+    tracks[s.dog] = s.frames;
+    plan[s.dog] = trackToPlan(s.frames, s.finAt || endMs);
+  }
+  const swept = survivors.length === 1 && fallen.length > 0;
+  return {
+    order, plan, tracks, boxes: [], events, endMs, voided: false, swept, weather,
+    ...(gates.length ? { gates } : {}),
+    ...(lavaFrames.length ? { lava: lavaFrames } : {}),
+  };
+}
+
+/* —— 新模式 2：💣 炸弹传花赛（头顶读秒死神炸弹 · 狂暴加速追人 · 擦肩极限甩锅 · 归零炸飞！） —— */
+function runBombRace(dogs: number[], rigEvent?: RigEvent, owners?: RaceOwners): PlanResult {
+  const DT = 100;
+  const weather = pickWeather(rigEvent);
+  const states: SimDog[] = dogs.map((d) => makeSimDog(d, 0.0042 + rf() * 0.0005, owners));
+  const events: RaceEvent[] = [];
+  const bombLog: RaceBombSpan[] = [];
+  const pushEv: PushEvFn = (ev) => {
+    events.push({ ...ev, text: fillTpl(ev.tpl, ev.actor, ev.targets, owners) });
+  };
+
+  let curBomb: { holder: number; from: number; explodeAt: number; lastPassAt: number } | null = null;
+  let nextSpawnAt = 1800;
+  let roundNo = 0;
+  let weatherFired = false;
+  const isDuel = dogs.length === 2;
+  const aliveUnfinished = () => states.filter((s) => !s.eliminated && !s.finAt);
+
+  let finalT = 0;
+  for (let step = 1; step <= 480; step++) {
+    const t = step * DT;
+    finalT = t;
+    const active = aliveUnfinished();
+    if (!active.length) break;
+
+    const leadP = Math.max(...active.map((s) => s.p));
+    if (!curBomb && t >= nextSpawnAt && active.length >= 2 && leadP < 0.85) {
+      roundNo++;
+      const pick = active[rnd(active.length)];
+      const fuse = 4200 + rnd(1300);
+      curBomb = { holder: pick.dog, from: t, explodeAt: t + fuse, lastPassAt: t };
+      pushEv({
+        at: t, kind: 'bomb', actor: pick.dog, targets: [pick.dog],
+        title: `第 ${roundNo} 颗死神炸弹！`,
+        tpl: `💣 【炸弹降临】一颗 ${(fuse / 1000).toFixed(1)} 秒定时死神炸弹扣在 {a} 头顶！快疯跑擦肩甩给别人！`,
+        badge: '持有炸弹', icon: '💣', fx: 'hotpotato',
+      });
+    }
+
+    stepPhysics(states, step, t, DT, weather, curBomb ? curBomb.holder : -1);
+    tickTraitSkills(states, t, pushEv, true);
+
+    if (!weatherFired && leadP >= 0.42 && active.length >= 2) {
+      weatherFired = true;
+      triggerWeatherEvent(weather, states, t, pushEv, true);
+    }
+
+    if (curBomb) {
+      const holder = states.find((s) => s.dog === curBomb!.holder);
+      if (!holder || holder.eliminated || holder.finAt) {
+        bombLog.push({ holder: curBomb.holder, from: curBomb.from, to: t, explodeAt: curBomb.explodeAt, exploded: false, kind: 'mode' });
+        curBomb = null;
+        nextSpawnAt = t + 1200;
+      } else if (t >= curBomb.explodeAt) {
+        bombLog.push({ holder: holder.dog, from: curBomb.from, to: t, explodeAt: curBomb.explodeAt, exploded: true, kind: 'mode' });
+        curBomb = null;
+        nextSpawnAt = t + 1500;
+        if (isDuel) {
+          holder.p = Math.max(0.03, holder.p - 0.18);
+          holder.stunUntil = Math.max(holder.stunUntil, t + 1350);
+          pushSimFrame(holder, t);
+          pushEv({
+            at: t, kind: 'bomb', actor: holder.dog, targets: [holder.dog],
+            title: 'BOOM · 炸飞倒退！',
+            tpl: '💥 倒计时归零！死神炸弹在 {a} 头顶轰然炸裂，炸飞倒退一大截！',
+            badge: '炸飞倒退', icon: '💣', fx: 'bomb',
+          });
+        } else {
+          holder.eliminated = true;
+          pushSimFrame(holder, t);
+          const left = aliveUnfinished();
+          if (left.length === 1) left[0].frenzy = true;
+          pushEv({
+            at: t, kind: 'bomb', actor: holder.dog, targets: [holder.dog],
+            title: left.length === 1 ? 'BOOM · 唯一幸存吃鸡！' : `BOOM · 淘汰剩 ${left.length} 人！`,
+            tpl: '💥 倒计时归零！死神炸弹轰然炸响，把来不及甩锅的 {a} 直接炸上太空淘汰了！',
+            badge: '炸飞上天', icon: '💣', fx: 'fly', out: true,
+          });
+        }
+      } else if (t - curBomb.lastPassAt >= 550) {
+        const candidates = aliveUnfinished().filter((o) => o.dog !== holder.dog && Math.abs(o.p - holder.p) <= 0.028);
+        if (candidates.length) {
+          const touch = candidates[rnd(candidates.length)];
+          bombLog.push({ holder: holder.dog, from: curBomb.from, to: t, explodeAt: curBomb.explodeAt, exploded: false, kind: 'mode' });
+          const leftSec = Math.max(0.1, (curBomb.explodeAt - t) / 1000).toFixed(1);
+          curBomb = { holder: touch.dog, from: t, explodeAt: curBomb.explodeAt, lastPassAt: t };
+          pushEv({
+            at: t, kind: 'bomb', actor: holder.dog, targets: [touch.dog],
+            title: `甩锅成功 · 剩 ${leftSec}s！`,
+            tpl: `💣 {a} 擦肩一记绝命甩锅把炸弹糊给 {t}！还剩 ${leftSec} 秒就要炸了！`,
+            badge: '接锅狂奔', icon: '💣', fx: 'hotpotato',
+          });
+        }
+      }
+    }
+
+    if (aliveUnfinished().length === 0) break;
+  }
+
+  if (curBomb) {
+    bombLog.push({ holder: curBomb.holder, from: curBomb.from, to: finalT, explodeAt: curBomb.explodeAt, exploded: false, kind: 'mode' });
+  }
+
+  for (const s of states) {
+    if (!s.eliminated && !s.finAt) {
+      s.p = 1;
+      s.finAt = finalT + 200;
+      pushSimFrame(s, s.finAt);
+    }
+  }
+  const survivors = shuffleInPlace(states.filter((s) => !s.eliminated)).sort((a, b) => a.finAt - b.finAt);
+  const fallen = states.filter((s) => s.eliminated);
+  const order = [...survivors.map((s) => s.dog), ...fallen.map((s) => s.dog)];
+  const endMs = Math.max(
+    ...survivors.map((s) => s.finAt),
+    ...(events.length ? [events[events.length - 1].at + 1600] : [0]),
+    3000,
+  );
+  const tracks: Record<number, [number, number][]> = {};
+  const plan: Record<number, number[]> = {};
+  for (const s of states) {
+    tracks[s.dog] = s.frames;
+    plan[s.dog] = trackToPlan(s.frames, s.finAt || endMs);
+  }
+  const swept = survivors.length === 1 && fallen.length > 0;
+  return {
+    order, plan, tracks, boxes: [], events, endMs, voided: false, swept, weather,
+    ...(bombLog.length ? { bombLog } : {}),
+  };
 }
 
 /**
- * 每条狗的分段用时（累计毫秒）、自由折线轨迹、道具箱与本场随机意外事件。
- * 所有参赛动物在任何事件/道具中被抽为主角或目标的概率严格均等，确保长期期望完全公平。
+ * 每条狗的分段用时（累计毫秒）、自由折线轨迹、道具箱、天气奇观与随机意外事件。
+ * 所有参赛动物与全部 6 大私宠性格在任意模式下的长期数学期望均严格均等。
  */
 export function runPlan(
   dogs: number[],
@@ -1629,6 +2878,12 @@ export function runPlan(
   if (ruleset === 'item' && dogs.length >= 2) {
     return runItemRace(dogs, rigEvent, owners);
   }
+  if (ruleset === 'royale' && dogs.length >= 2) {
+    return runRoyaleRace(dogs, rigEvent, owners);
+  }
+  if (ruleset === 'bomb' && dogs.length >= 2) {
+    return runBombRace(dogs, rigEvent, owners);
+  }
 
   const pickOne = <T,>(arr: T[]) => arr[rnd(arr.length)];
   const pickOther = (actor: number, preferred?: number) => {
@@ -1638,20 +2893,20 @@ export function runPlan(
   };
   const resolveActor = (preferred?: number) => (preferred != null && dogs.includes(preferred) ? preferred : pickOne(dogs));
 
-  // 1) 单测指定单一事件（rigEvent）时走精确单事件仿真
   if (rigEvent && dogs.length >= 2) {
+    const w = pickWeather(rigEvent);
     if (rigEvent.kind === 'none') {
-      return runClassicSim(dogs, [], owners);
+      return runClassicSim(dogs, [], owners, { weather: w, enableExtras: false });
     }
     const actor = resolveActor(rigEvent.actor);
     if (rigEvent.kind === 'void') {
-      return runClassicSim(dogs, [{ atP: 0.50, mode: 'void', forcedKind: 'void', actor }], owners);
+      return runClassicSim(dogs, [{ atP: 0.50, mode: 'void', forcedKind: 'void', actor }], owners, { weather: w, enableExtras: false });
     }
     if (rigEvent.kind === 'sweep') {
-      return runClassicSim(dogs, [{ atP: 0.46, mode: 'sweep', forcedKind: 'sweep', actor }], owners);
+      return runClassicSim(dogs, [{ atP: 0.46, mode: 'sweep', forcedKind: 'sweep', actor }], owners, { weather: w, enableExtras: false });
     }
     if (rigEvent.kind === 'ko' && dogs.length < 3) {
-      return runClassicSim(dogs, [{ atP: 0.46, mode: 'sweep', forcedKind: 'sweep', actor }], owners);
+      return runClassicSim(dogs, [{ atP: 0.46, mode: 'sweep', forcedKind: 'sweep', actor }], owners, { weather: w, enableExtras: false });
     }
     const needTarget = rigEvent.kind === 'clash' || rigEvent.kind === 'swap' || rigEvent.kind === 'ko';
     const target = needTarget ? pickOther(actor, rigEvent.target) : undefined;
@@ -1662,50 +2917,42 @@ export function runPlan(
         forcedKind: rigEvent.kind as ClassicKind,
         actor,
         target,
-      }], owners);
+      }], owners, { weather: w, enableExtras: false });
     }
   }
 
-  // 2) 正常线上经典赛（未传 rigOrder）：四幕跌宕起伏动态导演系统
   if (!rigOrder && dogs.length >= 2) {
     const r = rf();
     const isMulti = dogs.length >= 3;
-    // 5% 纯血贴身肉搏竞速（0 事件，全靠体力波浪+尾流交替领跑）
-    if (r < 0.05) {
-      return runClassicSim(dogs, [], owners);
+    const weather = pickWeather();
+    if (r < 0.035) {
+      return runClassicSim(dogs, [], owners, { weather, enableExtras: false });
     }
     const acts: ClassicAct[] = [];
-    // 第 1 幕：起步抢位（16%~24%）
-    acts.push({ atP: 0.16 + rf() * 0.08, mode: 'mid' });
-    // 第 2 幕：中盘拉锯大变奏（40%~50%）
-    acts.push({ atP: 0.40 + rf() * 0.10, mode: 'mid' });
+    acts.push({ atP: 0.14 + rf() * 0.08, mode: 'mid' });
+    acts.push({ atP: 0.38 + rf() * 0.10, mode: rf() < 0.65 ? 'group' : 'mid' });
 
     if (isMulti) {
       if (r < 0.48) {
-        // 多幕纯反转大戏：第 3 幕拉扯 + 第 4 幕终局绝杀
-        acts.push({ atP: 0.62 + rf() * 0.10, mode: 'mid' });
-        if (rf() < 0.80) acts.push({ atP: 0.82 + rf() * 0.07, mode: 'finale' });
+        acts.push({ atP: 0.58 + rf() * 0.09, mode: 'mid' });
+        acts.push({ atP: 0.74 + rf() * 0.06, mode: rf() < 0.55 ? 'group' : 'mid' });
+        if (rf() < 0.85) acts.push({ atP: 0.85 + rf() * 0.05, mode: 'finale' });
       } else if (r < 0.64) {
-        // 迷路消失 + 幸存者终局决战
-        acts.push({ atP: 0.58 + rf() * 0.12, mode: 'vanish' });
-        if (rf() < 0.78) acts.push({ atP: 0.81 + rf() * 0.07, mode: 'finale' });
+        acts.push({ atP: 0.58 + rf() * 0.10, mode: 'vanish' });
+        if (rf() < 0.82) acts.push({ atP: 0.82 + rf() * 0.06, mode: 'finale' });
       } else if (r < 0.80) {
-        // 单人淘汰暗算 + 幸存者终局决战
-        acts.push({ atP: 0.58 + rf() * 0.12, mode: 'ko' });
-        if (rf() < 0.78) acts.push({ atP: 0.81 + rf() * 0.07, mode: 'finale' });
+        acts.push({ atP: 0.58 + rf() * 0.10, mode: 'ko' });
+        if (rf() < 0.82) acts.push({ atP: 0.82 + rf() * 0.06, mode: 'finale' });
       } else if (r < 0.94) {
-        // 先抑后扬 · 中后段发狂清场独吞
         acts.push({ atP: 0.64 + rf() * 0.10, mode: 'sweep' });
       } else {
-        // 高潮神反转 · 眼看冲线突然查封/作废退费
         acts.push({ atP: 0.68 + rf() * 0.10, mode: 'void' });
       }
     } else {
-      // 2 人局专属节奏（更紧凑的双雄反复反超）
-      if (r < 0.52) {
-        acts.push({ atP: 0.63 + rf() * 0.09, mode: 'mid' });
-        if (rf() < 0.78) acts.push({ atP: 0.82 + rf() * 0.07, mode: 'finale' });
-      } else if (r < 0.68) {
+      if (r < 0.54) {
+        acts.push({ atP: 0.60 + rf() * 0.09, mode: 'mid' });
+        if (rf() < 0.82) acts.push({ atP: 0.82 + rf() * 0.06, mode: 'finale' });
+      } else if (r < 0.70) {
         acts.push({ atP: 0.62 + rf() * 0.12, mode: 'vanish' });
       } else if (r < 0.94) {
         acts.push({ atP: 0.65 + rf() * 0.10, mode: 'sweep' });
@@ -1713,10 +2960,9 @@ export function runPlan(
         acts.push({ atP: 0.68 + rf() * 0.10, mode: 'void' });
       }
     }
-    return runClassicSim(dogs, acts, owners);
+    return runClassicSim(dogs, acts, owners, { weather, enableExtras: true });
   }
 
-  // 3) 带 rigOrder 的确定性测试局（或单人兜底）
   const segs = dogs.map(() => Array.from({ length: RACE_CP }, () => 0.7 + rf() * 0.6));
   const events: RaceEvent[] = [];
   if (rigOrder && rigEvent?.kind === 'ko' && dogs.length >= 3) {
@@ -1737,7 +2983,7 @@ export function runPlan(
     events.push({ at, kind: 'ko', actor, targets: [target], ...info, out: true });
     const order = [...survOrder, target];
     const endMs = Math.max(...survOrder.map((d) => plan[d][RACE_CP - 1]));
-    return { order, plan, tracks, boxes: [], events, endMs, voided: false, swept: false };
+    return { order, plan, tracks, boxes: [], events, endMs, voided: false, swept: false, weather: 'sunny' };
   }
 
   const tot = segs.map((s) => s.reduce((a, b) => a + b, 0));
@@ -1754,7 +3000,7 @@ export function runPlan(
   const tracks: Record<number, [number, number][]> = {};
   dogs.forEach((d) => { tracks[d] = planToTrack(plan[d]); });
   const endMs = Math.max(...Object.values(plan).map((p) => p[p.length - 1]));
-  return { order, plan, tracks, boxes: [], events, endMs, voided: false, swept: false };
+  return { order, plan, tracks, boxes: [], events, endMs, voided: false, swept: false, weather: 'sunny' };
 }
 
 /** 条件满足就发车：锁定宠物最新快照、生成名次/自由折线轨迹/道具箱与随机意外事件并立即结算。 */
@@ -1777,7 +3023,7 @@ export function maybeLaunch(id: number, rigOrder?: number[], rigEvent?: RigEvent
     }
   }
   S = all('SELECT s.*, u.name FROM fun_seat s JOIN users u ON u.id = s.user_id WHERE s.race_id = ?', id);
-  const ruleset: RaceRuleset = r.ruleset === 'item' ? 'item' : 'classic';
+  const ruleset: RaceRuleset = isRaceRuleset(r.ruleset) ? r.ruleset : 'classic';
   const owners: RaceOwners = {};
   for (const s of S) {
     owners[s.dog] = s.pet_name
@@ -1789,7 +3035,7 @@ export function maybeLaunch(id: number, rigOrder?: number[], rigEvent?: RigEvent
         }
       : String(s.name || '');
   }
-  const { order, plan, tracks, boxes, events, endMs, voided, swept } = runPlan(
+  const { order, plan, tracks, boxes, events, endMs, voided, swept, weather, traps, gates, lava, bombLog } = runPlan(
     S.map((s) => s.dog),
     rigOrder?.map((uid) => S.find((s) => s.user_id === uid)?.dog ?? -1).filter((d) => d >= 0),
     rigEvent,
@@ -1798,7 +3044,15 @@ export function maybeLaunch(id: number, rigOrder?: number[], rigEvent?: RigEvent
   );
   const start = Date.now() + RACE_LEAD, end = start + endMs;
   const winner = voided ? -1 : (order[0] ?? -1);
-  const trackPayload: TrackPayload = { tracks, ...(boxes.length ? { boxes } : {}) };
+  const trackPayload: TrackPayload = {
+    tracks,
+    weather,
+    ...(boxes.length ? { boxes } : {}),
+    ...(traps?.length ? { traps } : {}),
+    ...(gates?.length ? { gates } : {}),
+    ...(lava?.length ? { lava } : {}),
+    ...(bombLog?.length ? { bombLog } : {}),
+  };
   run(
     "UPDATE fun_race SET state='run', start_at=?, end_at=?, winner=?, order_json=?, times_json=?, events_json=?, tracks_json=? WHERE id=?",
     start, end, winner, JSON.stringify(order), JSON.stringify(plan), JSON.stringify(events), JSON.stringify(trackPayload), id,
@@ -1820,7 +3074,10 @@ export function maybeLaunch(id: number, rigOrder?: number[], rigEvent?: RigEvent
     }
   }
   const aliveDogs = order.filter((d) => !outByDog.has(d));
-  const prize = prizeSplitForSurvivors(pot, S.length, aliveDogs.length);
+  // 大逃杀采用吃鸡独吞规则（冠军独拿 100% 奖池）；其他模式按幸存人数动态分奖
+  const prize = ruleset === 'royale'
+    ? (aliveDogs.length > 0 ? [pot] : [])
+    : prizeSplitForSurvivors(pot, S.length, aliveDogs.length);
   const sweepEv = swept ? events.find((e) => e.kind === 'sweep' || e.out) : null;
   const sweepTitle = sweepEv ? sweepEv.title.replace(/[！!]+$/, '') : '独吞';
   let aliveRank = 0;
@@ -1835,7 +3092,8 @@ export function maybeLaunch(id: number, rigOrder?: number[], rigEvent?: RigEvent
     const win = prize[aliveRank] || 0;
     run('UPDATE fun_seat SET win = ? WHERE race_id = ? AND user_id = ?', win, id, s.user_id);
     credit(s.user_id, win);
-    if (swept && aliveRank === 0) log(s.user_id, `赛狗独吞（${sweepTitle}）`, win);
+    if (ruleset === 'royale' && aliveRank === 0) log(s.user_id, '大逃杀吃鸡独吞', win);
+    else if (swept && aliveRank === 0) log(s.user_id, `赛狗独吞（${sweepTitle}）`, win);
     else log(s.user_id, `赛狗第 ${aliveRank + 1} 名`, win);
     aliveRank++;
   });
@@ -1843,7 +3101,7 @@ export function maybeLaunch(id: number, rigOrder?: number[], rigEvent?: RigEvent
 }
 export function raceCreate(u: FunUser, b: any, src: 'web' | 'dc' = 'web') {
   const size = Number(b?.size), mode = b?.mode, fee = b?.fee;
-  const ruleset: RaceRuleset = b?.ruleset === 'item' ? 'item' : b?.ruleset == null || b?.ruleset === 'classic' ? 'classic' : (() => { throw bad('fun_bad_mode', '玩法不对'); })();
+  const ruleset: RaceRuleset = b?.ruleset == null ? 'classic' : isRaceRuleset(b.ruleset) ? b.ruleset : (() => { throw bad('fun_bad_mode', '玩法不对'); })();
   if (!Number.isInteger(size) || size < RACE_SIZES[0] || size > RACE_SIZES[1]) throw bad('fun_bad_size', '人数不对');
   if (mode !== 'full' && mode !== 'ready') throw bad('fun_bad_mode', '发车方式不对');
   if (!FEES.includes(fee)) throw bad('fun_bad_amount', '入场费不对');
@@ -1972,10 +3230,11 @@ function raceView(r: any, uid: number) {
   const S = all('SELECT s.*, u.name, u.discord_id FROM fun_seat s JOIN users u ON u.id = s.user_id WHERE s.race_id = ? ORDER BY s.dog', r.id);
   const creator = one('SELECT name FROM users WHERE id = ?', r.creator_id)?.name || '';
   const phase = r.state === 'wait' ? 'wait' : r.state === 'gone' ? 'gone' : Date.now() < r.end_at ? 'run' : 'done';
-  const ruleset: RaceRuleset = r.ruleset === 'item' ? 'item' : 'classic';
+  const ruleset: RaceRuleset = isRaceRuleset(r.ruleset) ? r.ruleset : 'classic';
   const order: number[] | null = r.state === 'run' && r.order_json ? JSON.parse(r.order_json) : null;
   const events: RaceEvent[] = r.state === 'run' && r.events_json ? JSON.parse(r.events_json) : [];
   const tp: TrackPayload | null = r.state === 'run' && r.tracks_json ? JSON.parse(r.tracks_json) : null;
+  const weather: RaceWeatherId | undefined = tp?.weather && isRaceWeather(tp.weather) ? tp.weather : undefined;
   const voided = events.some((e) => e.kind === 'void');
   const outByDog = new Map<number, { badge: string; icon: string; at: number; fx?: RaceEventFx }>();
   for (const ev of events) {
@@ -1987,14 +3246,22 @@ function raceView(r: any, uid: number) {
   const swept = !voided && aliveCount === 1 && outByDog.size > 0;
   const plan: Record<number, number[]> | null = r.state === 'run' && r.times_json ? JSON.parse(r.times_json) : null;
   const stats = r.state === 'run' && r.start_at != null && r.end_at != null
-    ? raceStats(tp?.tracks, plan, order, events, Number(r.end_at) - Number(r.start_at))
+    ? raceStats(tp?.tracks, plan, order, events, Number(r.end_at) - Number(r.start_at), weather)
     : null;
   return {
     id: r.id, creator, size: r.size, mode: r.mode, ruleset, fee: r.fee, pot: r.fee * S.length, phase, createdAt: r.created_at, startAt: r.start_at, endAt: r.end_at,
     order, plan,
-    tracks: tp?.tracks || null, boxes: tp?.boxes || [],
+    tracks: tp?.tracks || null,
+    boxes: tp?.boxes || [],
+    weather: weather || null,
+    traps: tp?.traps || [],
+    gates: tp?.gates || [],
+    lava: tp?.lava || [],
+    bombLog: tp?.bombLog || [],
     events, voided, swept, stats,
-    prizes: prizeSplit(r.fee * Math.max(S.length, RACE_SIZES[0]), Math.max(S.length, RACE_SIZES[0])),
+    prizes: ruleset === 'royale'
+      ? [r.fee * Math.max(S.length, RACE_SIZES[0])]
+      : prizeSplit(r.fee * Math.max(S.length, RACE_SIZES[0]), Math.max(S.length, RACE_SIZES[0])),
     seats: S.map((s) => {
       const out = outByDog.get(s.dog) || null;
       const petAvatar = String(s.pet_avatar || '');
@@ -2077,7 +3344,7 @@ export function overview(u: FunUser) {
       now: Date.now(), admin: isAdmin(u), v: ver,
       wallet: { bones: w.bones, red: w.red, owed: w.owed, owedAt: w.owed_t, since: w.owed_since, overdue: overdue(w), inf: infOn(u, w),
         ...(G4A_ON ? { argon: w.argon, g4aToday: w.swapped } : {}), vipQuota: Number(one('SELECT vip_quota FROM users WHERE id = ?', u.id)?.vip_quota || 0), vipRate: VIP_RATE },
-      cfg: { DAILY, VIP_RATE, G4A_ON, G4A_RATE, G4A_CAP, G4A_STEPS, LOAN_STEP, LOAN_MAX, LOAN_HEAVY, LOAN_RATE, LOAN_DUE, SYM, SLOT_BETS, TICKET, TICKETS, LOT_MULTS, SECOND_PRIZE, SEED, SP_BACK, DOGS, FEES, RACE_SIZES, PRIZES, RACE_CP, PET_MAX, PET_TRAITS },
+      cfg: { DAILY, VIP_RATE, G4A_ON, G4A_RATE, G4A_CAP, G4A_STEPS, LOAN_STEP, LOAN_MAX, LOAN_HEAVY, LOAN_RATE, LOAN_DUE, SYM, SLOT_BETS, TICKET, TICKETS, LOT_MULTS, SECOND_PRIZE, SEED, SP_BACK, DOGS, FEES, RACE_SIZES, PRIZES, RACE_CP, PET_MAX, PET_TRAITS, RACE_RULESETS, RACE_WEATHERS },
       pets: listPets(u.id),
       slotRanks: {
         mine: Number(one('SELECT net FROM fun_slot_total WHERE user_id=?', u.id)?.net || 0),
